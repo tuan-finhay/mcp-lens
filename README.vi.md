@@ -6,7 +6,9 @@
 
 [English](README.md) · **Tiếng Việt**
 
-MCP Lens giúp đội phát triển theo dõi lời gọi MCP, tìm nguyên nhân lỗi và so sánh kết quả sau khi sửa server. Ứng dụng chạy trên máy cá nhân, mở bằng trình duyệt và hỗ trợ cả stdio lẫn Streamable HTTP.
+**MCP Lens giống như Wireshark hoặc Charles dành cho MCP.** Bạn có thể bắt traffic qua stdio hoặc HTTP, xem request và response JSON, rồi gọi lại để so sánh kết quả.
+
+Lens chạy trên máy cá nhân và mở bằng trình duyệt. Bạn có thể kết nối trực tiếp tới server, đặt Lens giữa client và server có sẵn, hoặc theo dõi cách agent chọn và gọi tool từ một câu hỏi.
 
 ## Chạy thử trong hai terminal
 

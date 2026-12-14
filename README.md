@@ -6,7 +6,9 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Inspect Model Context Protocol (MCP) calls in a local browser. Connect to a server directly, observe an existing client over stdio or HTTP, or trace how an agent picks a tool and uses its result.
+**Think Wireshark or Charles for MCP.** Capture Model Context Protocol (MCP) traffic over stdio or HTTP, inspect JSON requests and responses, then replay a call to see what changed.
+
+MCP Lens runs locally in your browser. Connect directly to a server, put Lens between an existing client and server, or follow an agent from its first prompt to its final tool result.
 
 ![Live traffic showing a local demo call and its JSON response](docs/live-traffic.png)
 
