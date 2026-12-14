@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import http from 'node:http';
+import {Benchmarks,score,validate} from '../src/benchmarks.js';
+import {History} from '../src/history.js';
+import {ServerPool} from '../src/servers.js';
+import {CaptureStore} from '../src/store.js';
+import {normalizeConfig} from '../src/llm.js';
+const suite={name:'Quotes',ids:[0,1],model:'test',rates:{input:1,output:2},readOnly:true,judge:true,repeats:2,
+  cases:[{prompt:'FPT price?',reference:'judge-only rubric',value:42,tolerance:0.1,unit:'VND',asOf:'2026-01-02'}]};
+const names=['get_stock_quote','market_price'];
+async function setup(t) {
+  const requests=[],auth=[];
+  const provider=http.createServer(async(req,res)=>{
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const r=JSON.parse(raw);requests.push(r);auth.push(req.headers.authorization);
+    const last=r.messages.at(-1);
+    const answer=!r.tools?{content:'{"pass":true,"reason":"ok"}'}:last.role==='tool'?
+      {content:JSON.stringify(JSON.parse(last.content).structuredContent??{})}:
+      {tool_calls:[{id:'one',type:'function',function:{name:'mcp_1',arguments:'{"symbol":"FPT"}'}}]};
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({choices:[{message:{role:'assistant',...answer},finish_reason:answer.tool_calls?'tool_calls':'stop'}],
+      usage:{prompt_tokens:10,completion_tokens:5,total_tokens:15}}));
+  });
+  await new Promise(r=>provider.listen(0,'127.0.0.1',r));
+  const dir=mkdtempSync(join(tmpdir(),'bm-test-')),file=join(dir,'history.db');
+  const h=new History(file),pool=new ServerPool(new CaptureStore());pool.add();
+  const pg={config:normalizeConfig({model:'test',baseUrl:'http://127.0.0.1:'+provider.address().port,apiKey:'private-key'})};
+  const bench=new Benchmarks(h.db,pg,pool);
+  pool.store.on('change',entry=>{if(entry)h.save('traffic',entry.session,entry.server,entry);});
+  t.after(async()=>{
+    bench.stop();await bench.task;
+    for(const c of pool.clients.values())await c.close();
+    provider.closeAllConnections();provider.close();h.close();rmSync(dir,{recursive:true,force:true});
+  });
+  for(const [id,c] of pool.clients)await c.connect({transport:'stdio',command:process.execPath,args:[fileURLToPath(new URL('fixtures/bench-mcp.js',import.meta.url)),names[id]]},'http://localhost:4318');
+  return {bench,pool,requests,file,pg,auth};
+}
+test('live bench isolates catalogs, rotates trials, grades numeric answers and preserves reports across reopen',async t=>{
+  const {bench,pool,requests,file,pg}=await setup(t);
+  const plan=bench.action('preview',suite);
+  assert.equal(plan.total,4);assert.equal(plan.judgeCalls,4);assert.ok(plan.estimate>0);
+  assert.equal(requests.length,0);
+  bench.action('save',suite);
+  assert.throws(()=>bench.action('start',{suite,confirm:'bad'}),/changed/);
+  const {id}=bench.action('start',{suite,confirm:plan.key});await bench.task;
+  const other=new History(file);
+  const saved=new Benchmarks(other.db,pg,pool);
+  const report=saved.action('report',{id});
+  assert.equal(report.status,'completed');
+  assert.deepEqual(report.results.map(r=>r.server),[0,1,1,0]);
+  assert.deepEqual(report.results.map(r=>r.pass),[true,false,false,true]);
+  assert.deepEqual(report.results.map(r=>r.observation.value),[42,43,43,42]);
+  assert.equal(requests.length,12);
+  assert.ok(report.results.every(r=>r.input===20&&r.output===10&&r.cost===0.00004&&r.judge.cost===0.00002&&r.calls===1&&r.raw>r.forwarded));
+  assert.ok(!JSON.stringify(report).includes('private-key'));
+  for(const [i,r] of report.results.entries()){
+    const [initial,next,judge]=requests.slice(i*3,i*3+3);
+    assert.equal(initial.messages.length,2);assert.equal(initial.tools.length,1);
+    assert.ok(initial.tools[0].function.description.includes(names[r.server]));
+    assert.ok(!JSON.stringify(initial).includes('judge-only rubric'));
+    assert.equal(JSON.parse(next.messages.at(-1).content).structuredContent.source,names[r.server]);
+    assert.ok(!judge.tools && judge.messages.at(-1).content.includes('judge-only rubric'));
+    assert.equal(saved.action('trace',{id,seq:i}).steps[1].wire[0].tool,names[r.server]);
+  }
+  assert.equal(saved.action('get',{name:suite.name}).cases[0].value,42);
+  const entry=saved.action('trace',{id,seq:0}).steps[1].wire[0];
+  const ref=other.db.prepare('SELECT sid,rid FROM records WHERE rid=?').get(entry.id);
+  assert.equal(other.linkedComparison(ref).modelContent,requests[1].messages.at(-1).content);
+  saved.action('delete',{id});
+  assert.throws(()=>other.linkedComparison(ref),/no longer/);assert.equal(saved.action('trace',{id,seq:0}),null);other.close();
+});
+test('benchmark rechecks settings, gates live calls and stops before the next server',async t=>{
+  const {bench,pool,requests}=await setup(t);
+  const plan=bench.plan(suite),client=pool.clients.get(0);
+  client.agentPolicy={enabled:false};
+  assert.throws(()=>bench.plan(suite),/enabled/);
+  client.agentPolicy={enabled:true,overrides:[[names[0],'ask']]};
+  assert.throws(()=>bench.action('start',{suite,confirm:plan.key}),/changed/);
+  const {id}=bench.action('start',{suite,confirm:bench.plan(suite).key});
+  for(let n=0;n<100&&!bench.progress()?.approval;n++)await new Promise(r=>setTimeout(r,10));
+  const a=bench.progress();assert.equal(a.approval.arguments.symbol,'FPT');
+  assert.throws(()=>bench.action('approve',{id,runId:a.runId,stepId:'wrong',allow:true}));
+  bench.action('stop',{id});await bench.task;
+  assert.equal(requests.length,1);assert.equal(bench.action('report',{id}).status,'stopped');
+  assert.equal(client.lease,null);
+});
+test('benchmark validates workload, ungraded results, missing evidence and unit mismatches',()=>{
+  assert.throws(()=>validate({...suite,ids:[0,0]}));
+  assert.throws(()=>validate({...suite,repeats:999}));
+  const run={status:'completed',durationMs:40,answer:'OK',steps:[]};
+  assert.equal(score(run,{}).grounded,false);
+  run.steps=[{type:'mcp',status:'success',request:{toolCallId:'q1',name:'q',arguments:{a:1}},response:{structuredContent:{a:1,b:null}}}];
+  assert.equal(score(run,{}).grounded,false);
+  run.steps.push({type:'llm',request:{messages:[{role:'tool',tool_call_id:'q1',content:'{"a":1}'}]}});
+  assert.equal(score(run,{}).grounded,true);
+  assert.equal(score(run,{}).nulls,1);
+  assert.equal(score(run,{}).checked,false);
+  run.answer='{"value":42,"unit":"USD","asOf":"2025-01-01"}';
+  assert.deepEqual(score(run,suite.cases[0]).problems,['Unit mismatch','As-of date mismatch']);
+});
+test('denial does not run the tool and changing a later server halts its calls',async t=>{
+  const {bench,pool,requests}=await setup(t);
+  const selected={...suite,judge:false,repeats:1};
+  pool.clients.get(0).agentPolicy={enabled:true,overrides:[[names[0],'ask']]};
+  const {id}=bench.action('start',{suite:selected,confirm:bench.plan(selected).key});
+  for(let n=0;n<100&&!bench.progress()?.approval;n++)await new Promise(r=>setTimeout(r,10));
+  const a=bench.progress();
+  pool.clients.get(1).agentPolicy={enabled:false};
+  bench.action('approve',{id,runId:a.runId,stepId:a.approval.stepId,allow:false});
+  await bench.task;
+  const report=bench.action('report',{id});
+  assert.equal(report.results[0].denied,1);
+  assert.equal(report.results[0].pass,false);
+  assert.match(report.results[1].problems[0],/changed/);
+  assert.equal(requests.length,2);
+  assert.equal(pool.store.entries.some(e=>e.method==='tools/call'),false);
+});
+
+test('separate judge model, automatic parameters, billing and saved suite',async t=>{
+  const {bench,requests}=await setup(t);
+  const custom={...suite,repeats:1,judgeModel:'gpt-6-luna',judgeRates:{input:5,output:8}};
+  const preview=bench.action('preview',custom);
+  assert.equal(preview.judgeModel,'gpt-6-luna');
+  assert.equal(preview.judgeEstimate,0.0124);
+  assert.equal(preview.estimate,preview.testEstimate+preview.judgeEstimate);
+  assert.equal(bench.plan({...custom,judgeRates:null}).preview.estimate,null);
+  assert.throws(()=>bench.plan({...custom,judgeRates:{input:5}}));
+  bench.action('save',custom);
+  const saved=bench.action('get',{name:custom.name});
+  assert.equal(saved.judgeModel,'gpt-6-luna');
+  const {id}=bench.action('start',{suite:saved,confirm:preview.key});await bench.task;
+  const report=bench.action('report',{id});
+  assert.deepEqual(requests.map(r=>r.model),['test','test','gpt-6-luna','test','test','gpt-6-luna']);
+  assert.ok(requests[2].max_completion_tokens && !requests[2].tools);
+  assert.ok(report.results.every(r=>r.judge.model==='gpt-6-luna' && r.judge.cost===0.00009 && r.cost===0.00004));
+  assert.ok(!JSON.stringify(report).includes('private-key'));
+});
+
+test('independent provider credentials, model lists and judge calls stay isolated without Playground',async t=>{
+  const {bench,pg,requests,auth}=await setup(t);
+  const seen=[];
+  const judge=http.createServer(async(req,res)=>{
+    let text='';for await(const c of req)text+=c;
+    seen.push({path:req.url,auth:req.headers.authorization,body:text});
+    res.setHeader('Content-Type','application/json');
+    if(req.method==='GET')return res.end(JSON.stringify({data:[{id:'judge-model'}]}));
+    res.end(JSON.stringify({choices:[{message:{role:'assistant',content:'{"pass":true,"reason":"ok"}'},finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}));
+  });
+  await new Promise(r=>judge.listen(0,'127.0.0.1',r));
+  t.after(()=>{judge.closeAllConnections();judge.close();});
+  const url=pg.config.baseUrl;
+  pg.config=null;
+  const {id:testId}=await bench.providers.edit('save',{model:'test',baseUrl:url,apiKey:'test-secret'});
+  const {id:judgeId}=await bench.providers.edit('save',{model:'test',baseUrl:'http://127.0.0.1:'+judge.address().port+'/v1',apiKey:'judge-secret'});
+  assert.deepEqual((await bench.providers.models({id:judgeId})).models,['judge-model']);
+  const input={...suite,repeats:1,providerId:testId,judgeProviderId:judgeId,shareProvider:false,judgeModel:suite.model,judgeRates:{input:4,output:2}};
+  const previous=bench.plan(input).key;
+  await bench.providers.edit('save',{id:testId,model:'test',baseUrl:url,apiKey:'rotated-test-key'});
+  assert.throws(()=>bench.action('start',{suite:input,confirm:previous}),/changed/);
+  const plan=bench.plan(input);
+  assert.equal(plan.config.apiKey,'rotated-test-key');
+  assert.notEqual(plan.preview.testUrl,plan.preview.judgeUrl);
+  const {id}=bench.action('start',{suite:input,confirm:plan.key});await bench.task;
+  assert.equal(requests.length,4);assert.equal(seen.length,3);
+  assert.ok(auth.every(v=>v==='Bearer rotated-test-key'));
+  assert.ok(seen.every(r=>r.auth==='Bearer judge-secret'));
+  assert.ok(seen.slice(1).every(r=>!JSON.parse(r.body).tools && r.body.includes('judge-only rubric')));
+  const report=bench.action('report',{id});
+  assert.ok(report.results.every(r=>r.judge.cost===0.00005));
+  assert.doesNotMatch(JSON.stringify([bench.state(),report]),/judge-secret|rotated-test-key/);
+  assert.equal(bench.plan({...input,shareProvider:true}).judgeConfig.apiKey,'rotated-test-key');
+  await bench.providers.edit('remove',{id:judgeId});
+  assert.throws(()=>bench.plan(input),/provider/);
+});
+
+test('shared provider uses separate role defaults, suite overrides and one credential', async t=>{
+  const {bench,pg,requests,auth}=await setup(t);
+  await bench.providers.edit('save',{...pg.config,id:'playground',model:'gpt-5.4-mini',judgeModel:'gpt-6-sol'});
+  const input={...suite,model:'',repeats:1};
+  const plan=bench.plan(input);
+  assert.equal(plan.preview.model,'gpt-5.4-mini');
+  assert.equal(plan.preview.judgeModel,'gpt-6-sol');
+  assert.equal(bench.plan({...input,model:'custom-test'}).preview.judgeModel,'gpt-6-sol');
+  assert.equal(bench.plan({...input,judgeModel:'custom-judge'}).preview.judgeModel,'custom-judge');
+  bench.action('start',{suite:input,confirm:plan.key});
+  await bench.task;
+  assert.deepEqual(requests.map(x=>x.model),['gpt-5.4-mini','gpt-5.4-mini','gpt-6-sol','gpt-5.4-mini','gpt-5.4-mini','gpt-6-sol']);
+  assert.ok(auth.every(x=>x==='Bearer private-key'));
+  assert.ok(requests.every(x=>x.max_completion_tokens));
+  assert.ok(!requests[2].tools);
+  await bench.providers.edit('save',{...pg.config,id:'playground',judgeModel:''});
+  assert.equal(bench.plan({...input,model:'custom-test'}).preview.judgeModel,'custom-test');
+});

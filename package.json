@@ -1,0 +1,33 @@
+{
+  "name": "mcp-lens",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first MCP traffic inspector",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "demo": "node examples/demo.js",
+    "test:ui": "playwright test",
+    "build:ui": "tailwindcss -i ui/lens.css -o public/style.css"
+  },
+  "bin": {
+    "mcp-lens": "src/cli.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/keyring": "^2.1.2",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "remixicon": "4.6.0"
+  },
+  "license": "Apache-2.0"
+}

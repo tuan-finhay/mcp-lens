@@ -1,0 +1,106 @@
+import {test,expect} from '@playwright/test';
+import http from 'node:http';
+import {fileURLToPath} from 'node:url';
+test('benchmark real stdio tools, compare capabilities, approve, reload and inspect side-by-side traces',async({page,request})=>{
+  const errors=[],requests=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const llm=http.createServer(async(req,res)=>{
+    if(req.method==='GET'&&req.url==='/models')return res.end(JSON.stringify({data:[{id:'fixture'},{id:'reviewer'},{id:'whisper-1'},{id:'gpt-live-1.1'},{id:'gpt-4o-mini-tts'},{id:'fixture-2025-08-04'},{id:'retiring',shutdown_date:'2027-01-01'}]}));
+    let raw='';for await(const c of req)raw+=c;
+    const r=JSON.parse(raw);requests.push(r);
+    const msg=r.messages.at(-1);
+    const answer=r.model==='reviewer'?{content:'{"pass":true,"reason":"Checked"}'}:msg.role==='tool'?{content:'Price '+JSON.parse(msg.content).structuredContent.value}:
+      {tool_calls:[{id:'t1',type:'function',function:{name:'mcp_1',arguments:'{"symbol":"FPT"}'}}]};
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({choices:[{message:{role:'assistant',...answer},finish_reason:answer.tool_calls?'tool_calls':'stop'}],
+      usage:{prompt_tokens:80,completion_tokens:8,total_tokens:88}}));
+  });
+  await new Promise(resolve=>llm.listen(0,'127.0.0.1',resolve));
+  const {token}=await(await request.get('/api/config')).json();
+  const post=async(path,data={})=>{
+    const r=await request.post('/api/'+path,{headers:{Authorization:'Bearer '+token},data});
+    expect(r.ok(),await r.text()).toBeTruthy();return r.json();
+  };
+  try {
+    await post('providers/save',{makeDefault:true,baseUrl:'http://127.0.0.1:'+llm.address().port,model:'fixture',apiKey:'fixture-keep-secret',rates:{input:1,output:2}});
+    const reviewer=await post('providers/save',{name:'Reviewer',model:'reviewer',baseUrl:'http://127.0.0.1:'+llm.address().port,apiKey:'Judge-unique'});
+    const {id}=await post('client/add');
+    for(const server of [0,id]){
+      await post('client/connect?server='+server,{transport:'stdio',command:process.execPath,args:[fileURLToPath(new URL('../fixtures/bench-mcp.js',import.meta.url)),server?'market_price':'get_stock_quote']});
+      const permissions=await(await request.get('/api/client/permissions?server='+server)).json();
+      await post('client/permissions?server='+server,{...permissions,tools:permissions.tools.map(t=>({...t,exposed:true,mode:server?'ask':'auto'}))});
+    }
+    await page.goto('/?benchmarks=1');
+    await expect(page.locator('#bmServers input')).toHaveCount(2);
+    await expect(page.locator('#bmTotal')).toContainText('2 executions');
+    await page.locator('[data-bm=matrix]').click();
+    await expect(page.locator('#bmMatrix table').first().locator('tbody tr').first()).toContainText('1 candidate');
+    await page.locator('[data-bm=setup]').click();
+    await expect(page.locator('#pgPrompt')).toHaveAttribute('placeholder',/available tool/);
+    await page.locator('#bmFetch').click();
+    await page.locator('#bmModel').click();
+    await expect(page.locator('#bmModels [role=option]')).toHaveCount(3);
+    await page.locator('#bmModel').press('Escape');
+    await page.locator('#bmAllModels').check();
+    await page.locator('#bmModel').click();
+    await expect(page.locator('#bmModels [role=option]')).toHaveCount(8);
+    await page.locator('#bmModel').press('Escape');
+    await page.locator('#bmAllModels').uncheck();
+    await page.locator('#bmJudge').check();
+    await expect(page.locator('#bmJudgeInput')).toBeDisabled();
+    await page.locator('#bmJudgeModel').fill('reviewer');
+    await page.locator('#bmJudgeInput').fill('5');
+    await page.locator('#bmJudgeOutput').fill('8');
+    await page.locator('#bmCases summary').click();
+    await page.locator('[data-key=reference]').fill('Check that a price is provided.');
+    await page.locator('[data-key=contains]').fill('42');
+    await page.locator('#bmSave').click();
+    await expect(page.locator('#bmStatus')).toHaveText('Saved locally.');
+    await page.screenshot({path:'artifacts/bench-setup.png'});
+    await page.locator('#bmReview').click();
+    await expect(page.locator('#bmNotice')).toContainText('2 executions');
+    await expect(page.locator('#bmNotice')).toContainText('2 judge requests · reviewer');
+    expect(requests.length).toBe(0);
+    await page.locator('#bmYes').click();
+    await expect(page.locator('#bmArgs')).toContainText('FPT');
+    await page.locator('#bmAllow').click();
+    await expect(page.locator('#bmResult')).toContainText('completed');
+    await expect(page.locator('#bmResult .bm-pass')).toHaveCount(1);
+    await expect(page.locator('#bmResult .bm-fail')).toHaveCount(1);
+    await page.screenshot({path:'artifacts/bench-report.png'});
+    await page.reload();await page.locator('[data-bm=reports]').click();
+    await page.getByRole('button',{name:'Compare traces'}).click();
+    await expect(page.locator('#bmTraceGrid')).toContainText('Price 42');
+    await expect(page.locator('#bmTraceGrid')).toContainText('Price 43');
+    await page.screenshot({path:'artifacts/bench-traces.png'});
+    await page.locator('#bmTraceGrid').getByText('Raw → LLM').first().click();
+    await expect(page.locator('#pgDiffSummary')).toContainText('1 removed');
+    await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+    await page.locator('#bmReuse').click();
+    await expect(page.locator('[data-key=contains]')).toHaveValue('42');
+    await expect(page.locator('#bmJudgeModel')).toHaveValue('reviewer');
+    await expect(page.locator('#bmJudgeInput')).toHaveValue('5');
+    await expect(page.locator('#bmSetup input[type=password]')).toHaveCount(0);
+    await page.locator('#bmShareProvider').uncheck();
+    await page.locator('#bmJudgeProvider').selectOption(reviewer.id);
+    await expect(page.locator('#bmJudgeModel')).toHaveAttribute('placeholder','reviewer');
+    await page.locator('#bmFetchJudge').click();
+    await page.locator('#bmJudgeModel').click();
+    await expect(page.locator('#bmJudgeModels [role=option]')).toHaveCount(3);
+    await page.locator('#bmJudgeModel').press('Escape');
+    await page.locator('#bmShareProvider').check();
+    await expect(page.locator('#bmJudgeProvider')).toBeHidden();
+    await page.locator("#bmFetch").click();
+    await expect(page.locator("#bmModelCount")).toContainText("Test 2 / 7");
+    await page.locator('#bmJudgeModel').click();
+    await expect(page.locator('#bmJudgeModels').getByRole('option',{name:'fixture',exact:true})).toBeVisible();
+    await page.locator('#bmJudgeModel').press('Escape');
+    await page.locator('#bmBulk').click();
+    await page.locator('#bmLines').fill('Question 1\nQuestion 2\nQuestion 1');
+    await page.locator('#bmApplyPaste').click();
+    await expect(page.locator('#bmTotal')).toContainText('6 executions');
+    await page.setViewportSize({width:390,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    expect(requests.map(r=>r.model)).toEqual(['fixture','fixture','reviewer','fixture','fixture','reviewer']);expect(errors).toEqual([]);
+  } finally {llm.closeAllConnections();llm.close();}
+});

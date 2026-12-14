@@ -1,0 +1,21 @@
+MCP Lens
+Copyright 2026 MCP Lens contributors
+
+MCP Lens is distributed under the Apache License, Version 2.0.
+
+Third-party components retain their respective licenses.
+
+Inter
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+The bundled font files are distributed under the SIL Open Font License 1.1.
+See public/fonts/OFL.txt.
+
+Remix Icon 4.6.0
+https://github.com/Remix-Design/RemixIcon
+The icon font and stylesheet are served from the installed npm package.
+Apache License, Version 2.0. See LICENSE and node_modules/remixicon/License.
+
+Tailwind CSS
+Copyright (c) Tailwind Labs, Inc.
+Used to build the CSS distributed in public/style.css.
+MIT License. See docs/Tailwind-LICENSE.txt.

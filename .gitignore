@@ -1,0 +1,27 @@
+node_modules/
+.DS_Store
+coverage/
+*.capture.json
+test-results/
+playwright-report/
+artifacts/
+
+# Machine-local settings, credentials and evidence
+.env
+.env.*
+!.env.example
+.npmrc
+.mcp-lens/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.p12
+*.log
+captures/
+exports/
+.local/
+.idea/
+.vscode/
