@@ -233,3 +233,30 @@ test('same endpoint and model with two accounts keeps conversation and keys sepa
   assert.equal(providers.defaultId,a);
   assert.equal(pg.config.apiKey,'account-a');
 });
+
+test('extended rounds allow long tool chains while keeping a finite limit',async t=>{
+  const {pg,p,direct}=await setup(t,(data,res,n)=>{
+    if(n===100)return response(res,{content:'Done'});
+    response(res,{tool_calls:[{...toolCall(),id:'call-'+n}]},'tool_calls');
+  });
+  const config={baseUrl:p.url,model:'fixture',maxRounds:100};
+  for(const maxRounds of [0,12.5,101])assert.throws(()=>normalizeConfig({...config,maxRounds}),/between 1 and 100/);
+  pg.configure(config);
+  pg.start({prompt:'Long chain',tools:['weather']});
+  await pg.task;
+  assert.equal(pg.runs[0].status,'completed',pg.runs[0].error);
+  assert.equal(p.requests.length,100);
+  assert.equal(direct.count,99);
+});
+
+test('tool call budget stays at 24 for existing settings and scales for longer turns',async t=>{
+  for(const [maxRounds,budget] of [[12,24],[13,26]]){
+    const calls=Array.from({length:budget+1},(_,i)=>({...toolCall(),id:'call-'+i}));
+    const {pg,p,direct}=await setup(t,(data,res,n)=>response(res,{tool_calls:n===1?calls.slice(0,16):calls.slice(16)},'tool_calls'));
+    pg.configure({baseUrl:p.url,model:'fixture',maxRounds});
+    pg.start({prompt:'Batch',tools:['weather']});
+    await pg.task;
+    assert.equal(direct.count,budget);
+    assert.match(pg.runs[0].error,new RegExp(budget+' tool calls'));
+  }
+});

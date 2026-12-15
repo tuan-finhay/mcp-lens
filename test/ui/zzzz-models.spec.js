@@ -9,7 +9,11 @@ test('static provider presets and manual IDs work across settings and model role
   await expect(page.locator('#pgMaxRounds')).toBeHidden();
   await expect(page.locator('#pgAdvancedState')).toHaveText('Recommended');
   await page.locator('#pgAdvanced summary').click();
-  await page.locator('#pgMaxRounds').fill('9');
+  const rounds=page.locator('#pgMaxRounds');
+  await rounds.fill('101');
+  expect(await rounds.evaluate(el=>el.validity.rangeOverflow)).toBe(true);
+  await rounds.fill('100');
+  expect(await rounds.evaluate(el=>el.validity.valid)).toBe(true);
   await expect(page.locator('#pgAdvancedState')).toHaveText('Custom');
   await page.locator('#pgRecommended').click();
   await expect(page.locator('#pgMaxRounds')).toHaveValue('6');

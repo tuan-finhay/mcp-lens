@@ -28,7 +28,11 @@ Lens gọi **Chat Completions** với streaming và function tools. Anthropic d�
 
 **Quyền và dừng:** tool được server đánh dấu read-only (không destructive/open-world) tự chạy khi nằm trong danh sách bạn chọn. Các tool khác/không có annotation cần **Approve once** hoặc **Deny** với đúng arguments; đây là gợi ý từ server, không phải bằng chứng tool không có tác dụng phụ. Nút **Stop** huỷ LLM request và yêu cầu huỷ tool đang chạy; không hoàn tác thay đổi tool đã thực hiện. Trong lúc chạy, Lens khoá phiên Direct client để không đổi nhầm server hoặc xen lời gọi thủ công. Chờ approval tối đa 5 phút.
 
-**Giới hạn:** 1 run tại một thời điểm; mặc định 6 lượt LLM (đổi 1–12), tối đa 24 tool calls/turn, output tối đa theo token limit từng lượt (16–8192, provider phải thực thi). Đây không phải hạn mức tổng input tokens hay chi phí. LLM request timeout 120 giây, MCP call 60 giây. Không ước tính chi phí khi chưa có bảng giá. Chỉ giữ history các lượt chat hoàn thành, tối đa 1 MiB; đổi server/provider/model hoặc New chat bắt đầu context mới.
+**Giới hạn mỗi lượt chat**
+
+Lens chạy một tác vụ tại một thời điểm. Mặc định mỗi lượt chat có 6 vòng LLM. Bạn có thể chọn từ 1 đến 100 vòng trong **Advanced settings**. Với 1–12 vòng, mỗi lượt chat có tối đa 24 lần gọi tool. Từ 13 vòng trở lên, giới hạn gọi tool bằng 2 lần số vòng đã chọn. Tăng số vòng có thể tăng chi phí.
+
+Giới hạn đầu ra từ 16 đến 8192 token áp dụng cho từng vòng và do provider thực thi. Đây không phải hạn mức tổng input tokens hay chi phí. LLM request timeout 120 giây, MCP call 60 giây. Không ước tính chi phí khi chưa có bảng giá. Chỉ giữ history các lượt chat hoàn thành, tối đa 1 MiB; đổi server/provider/model hoặc New chat bắt đầu context mới.
 
 **Bộ nhớ trace:** tối đa 12 trace, evict trace cũ khi tổng vượt 16 MiB; dừng run khi trace vượt ngưỡng 6 MiB (payload cuối có thể vượt ngưỡng này). LLM request tối đa 2 MiB, response tối đa 4 MiB; từng trường MCP result/raw capture trên 1 MiB được thay bằng thông báo `captureOmitted` với số byte. Tool result trên 512 KiB không được đưa vào context model; thay bằng lỗi yêu cầu kết quả nhỏ hơn. Trace ghi request và response LLM được ghép từ stream, không giữ từng SSE frame hoặc suy nghĩ nội bộ. UI chỉ poll summary khi chạy, payload chi tiết tải khi chọn bước.
 

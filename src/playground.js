@@ -97,6 +97,8 @@ export class Playground {
   stop(){this.active?.controller.abort();return {ok:true};}
   async execute(run,messages,definitions,toolMap,context,controller,test,config,session){
     const signal=controller.signal;let toolCount=0;
+    // Preserve the existing tool budget for providers set to 12 rounds or fewer.
+    const maxToolCalls=Math.max(24,2*config.maxRounds);
     let pricedRounds=0;
     if(config.rates) run.rates={...config.rates};
     const clean=e=>redact(e.message || String(e),config.apiKey).slice(0,2000);
@@ -134,7 +136,7 @@ export class Playground {
         if(new Set(calls.map(c=>c.id)).size!==calls.length || calls.some(c=>!c.id))throw Error('LLM returned missing or duplicate tool-call IDs.');
         messages.push(result.message);
         for(const call of calls){
-          signal.throwIfAborted();if(++toolCount>24)throw Error('Reached the limit of 24 tool calls per turn.');
+          signal.throwIfAborted();if(++toolCount>maxToolCalls)throw Error(`Reached the limit of ${maxToolCalls} tool calls per turn.`);
           const tool=toolMap.get(call.function?.name);const step=this.addStep(run,'mcp',(tool?.serverLabel ? tool.serverLabel+' #'+(tool.serverId+1)+' · '+tool.rawName : tool?.name) || call.function?.name || 'Unknown tool',{name:tool?.name,arguments:call.function?.arguments,toolCallId:call.id});
           let output;
           try{

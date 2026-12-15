@@ -14,7 +14,7 @@ export function normalizeConfig(input, previous) {
   if(input.judgeModel!=null&&(typeof input.judgeModel!=='string'||input.judgeModel.length>200))throw Error('Invalid judge model ID.');
   const judgeModel=input.judgeModel?.trim();
   const maxRounds=Number(input.maxRounds ?? 6), maxTokens=Number(input.maxTokens ?? 2048);
-  if(!Number.isInteger(maxRounds) || maxRounds<1 || maxRounds>12) throw Error('LLM rounds must be between 1 and 12.');
+  if(!Number.isInteger(maxRounds) || maxRounds<1 || maxRounds>100) throw Error('LLM rounds must be between 1 and 100.');
   if(!Number.isInteger(maxTokens) || maxTokens<16 || maxTokens>8192) throw Error('Output limit must be between 16 and 8192 tokens per round.');
   const tokenParameter=input.tokenParameter || 'auto';
   const reasoningEffort=input.reasoningEffort || 'auto';
