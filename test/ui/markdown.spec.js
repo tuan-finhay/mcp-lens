@@ -16,7 +16,7 @@ test('Agent streams Markdown while prompts stay literal and remote media stays b
     runs:[{...run,status:running?'running':'completed',answer:running?'**Partial**':answer}]
   }}));
   await page.goto('/?playground=1');
-  const reply = page.locator('.pg-markdown');
+  const reply = page.locator('#pgMessages .pg-markdown');
   await expect(reply.locator('strong')).toHaveText('Partial');
   running = false;
   await expect(reply.locator('h2')).toHaveText('Summary');

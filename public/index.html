@@ -231,6 +231,43 @@
 <textarea rows="10" aria-label="Prompts to add" id="bmLines"></textarea>
 <p id="bmPasteError" role="alert"></p><div class="bm-line"><button id="bmCancelPaste" class="lens-button" data-size="sm" data-priority="secondary">Cancel</button><button class="lens-button primary" id="bmApplyPaste" data-size="sm" data-priority="primary">Add prompts</button></div></dialog>
 <dialog id="bmConfirm"><h2 id="bmQuestion"></h2><div id="bmNotice"></div><form method="dialog" class="bm-line"><button value="cancel" autofocus class="lens-button" data-size="sm" data-priority="secondary">Cancel</button><button class="lens-button primary" value="yes" id="bmYes" data-size="sm" data-priority="primary">Run benchmark</button></form></dialog>
+<dialog id="bmInspector" aria-labelledby="bmInspectorTitle">
+  <div class="modal-head"><h2 id="bmInspectorTitle">Judge Inspector</h2><form method="dialog"><button class="lens-button" data-size="sm" autofocus>Close</button></form></div>
+  <div id="bmReviewContext"></div>
+  <div id="bmReviewStatus" role="status"></div>
+  <div id="bmReviewBody" hidden>
+    <div class="review-pair">
+      <section><h3>Task</h3><div id="bmTask"></div></section>
+      <section><h3>Saved answer</h3><div id="bmAnswer" class="pg-markdown"></div></section>
+    </div>
+    <div id="bmEffective"></div>
+    <div class="metric-tabs">
+      <button type="button" id="bmInspectTab">Judge Inspector</button>
+      <button type="button" id="bmManualTab">Manual review</button>
+    </div>
+    <section id="bmInspection">
+      <div class="bm-line"><label for="bmAttempt">Review history</label><select id="bmAttempt"></select></div>
+      <div id="bmReviewDetail"></div>
+      <div id="bmPayloadActions" class="bm-line">
+        <button id="bmRawRequest" class="lens-button" data-size="sm">Raw request</button>
+        <button id="bmRawResponse" class="lens-button" data-size="sm">Raw response</button>
+      </div>
+      <div class="bm-retry">
+        <label for="bmRubric">Reference for this attempt</label>
+        <textarea id="bmRubric" rows="3" maxlength="4000" placeholder="Describe the expected answer and grading criteria"></textarea>
+        <p id="bmDestination"></p>
+        <div class="bm-line"><small>One Judge request using the saved task and answer. Provider fees may apply. No MCP calls.</small><button id="bmRejudge" class="lens-button" data-size="sm" data-priority="primary">Re-judge</button></div>
+      </div>
+    </section>
+    <form id="bmManualForm" hidden>
+      <label for="bmVerdict">Verdict</label>
+      <select id="bmVerdict" required><option value="">Choose a verdict…</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="unknown">Inconclusive</option><option value="restore">Restore automatic verdict</option></select>
+      <label for="bmReason">Reason (required)</label>
+      <textarea id="bmReason" rows="4" maxlength="2000" required placeholder="Explain which evidence supports your decision"></textarea>
+      <div class="bm-line"><small>Manual decisions take priority until restored. Saved locally in review history.</small><button class="lens-button" data-size="sm" data-priority="primary">Save review</button></div>
+    </form>
+  </div>
+</dialog>
 <dialog id="bmTraces"><div class="modal-head"><h2 id="bmTraceTitle">Trace comparison</h2><form method="dialog"><button autofocus class="lens-button" data-size="sm" data-priority="secondary">Close</button></form></div><div id="bmTraceGrid"></div></dialog>
 <dialog id="pgDiff" aria-labelledby="pgDiffTitle">
 <div class="modal-head"><div><div class="eyebrow body-5-highlight">STEP INSPECTOR · JSON DIFF</div><h2 id="pgDiffTitle"></h2></div><form method="dialog"><button autofocus class="lens-button" data-size="sm" data-priority="secondary">Close</button></form></div>

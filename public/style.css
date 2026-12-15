@@ -3551,6 +3551,99 @@
     max-width: 96vw;
     max-height: 94vh;
   }
+  #bmInspector {
+    width: min(960px,94vw);
+    max-width: 94vw;
+    max-height: 92dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  #bmInspector :is(h3,label) {
+    font-size: var(--body-5-size);
+    font-weight: 600;
+    margin: 0;
+  }
+  #bmInspector .bm-retry p,#bmInspector small,#bmReviewContext {
+    font-size: var(--body-5-size);
+    color: var(--text-secondary);
+  }
+  #bmInspector .review-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+  #bmInspector .review-pair section {
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--base-secondary);
+    min-width: 0;
+  }
+  #bmInspector #bmTask {
+    white-space: pre-wrap;
+  }
+  #bmInspector .review-pair section>div {
+    max-height: 25vh;
+    overflow: auto;
+    margin-top: 6px;
+  }
+  #bmEffective {
+    margin: 12px 0;
+    font-weight: 600;
+  }
+  #bmReviewStatus:not(:empty) {
+    margin: 10px 0;
+    color: var(--text-secondary);
+  }
+  #bmInspector .metric-tabs {
+    border-block: 1px solid var(--base-tertiary);
+    padding: 8px 0;
+  }
+  #bmInspector .bm-line {
+    justify-content: space-between;
+  }
+  #bmInspector .bm-line small {
+    flex: 1 1 220px;
+  }
+  #bmInspector :is(textarea,select) {
+    font: inherit;
+    border: 1px solid var(--base-quaternary);
+    border-radius: 8px;
+    padding: 9px 12px;
+    width: 100%;
+    margin: 5px 0 12px;
+  }
+  #bmInspector #bmAttempt {
+    flex: 1 1 260px;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+  }
+  #bmReviewDetail {
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+  #bmInspector #bmPayloadActions {
+    justify-content: flex-start;
+  }
+  #bmInspector .bm-retry,#bmManualForm {
+    padding-top: 14px;
+    margin-top: 12px;
+  }
+  #bmInspector .bm-retry {
+    border-top: 1px solid var(--base-tertiary);
+  }
+  #bmInspector .bm-retry textarea {
+    margin-bottom: 0;
+  }
+  #bmInspector [hidden] {
+    display: none;
+  }
+  @media (max-width:600px) {
+    #bmInspector {
+      padding: 14px;
+    }
+  }
   #bmTraceGrid {
     display: grid;
     grid-auto-flow: column;

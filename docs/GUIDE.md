@@ -30,11 +30,13 @@ Lens gọi **Chat Completions** với streaming và function tools. Anthropic d�
 
 **Giới hạn mỗi lượt chat**
 
-Lens chạy một tác vụ tại một thời điểm. Mặc định mỗi lượt chat có 6 vòng LLM. Bạn có thể chọn từ 1 đến 100 vòng trong **Advanced settings**. Với 1–12 vòng, mỗi lượt chat có tối đa 24 lần gọi tool. Từ 13 vòng trở lên, giới hạn gọi tool bằng 2 lần số vòng đã chọn. Tăng số vòng có thể tăng chi phí.
+Lens chạy một tác vụ tại một thời điểm. Mặc định mỗi lượt chat có 6 vòng LLM. Bạn có thể chọn từ 1 đến 100 vòng trong **Advanced settings**. Với 1–12 vòng, mỗi lượt chat có tối đa 24 lần gọi tool. Từ 13 vòng trở lên, giới hạn gọi tool bằng 2 lần số vòng đã chọn. Giới hạn này áp dụng chung cho mọi phản hồi trong cùng lượt chat. Nếu một phản hồi yêu cầu nhiều lần gọi hơn số còn lại, Lens dừng trước khi chạy bất kỳ tool nào trong phản hồi đó. Tăng số vòng có thể tăng chi phí.
 
 Giới hạn đầu ra từ 16 đến 8192 token áp dụng cho từng vòng và do provider thực thi. Đây không phải hạn mức tổng input tokens hay chi phí. LLM request timeout 120 giây, MCP call 60 giây. Không ước tính chi phí khi chưa có bảng giá. Chỉ giữ history các lượt chat hoàn thành, tối đa 1 MiB; đổi server/provider/model hoặc New chat bắt đầu context mới.
 
-**Bộ nhớ trace:** tối đa 12 trace, evict trace cũ khi tổng vượt 16 MiB; dừng run khi trace vượt ngưỡng 6 MiB (payload cuối có thể vượt ngưỡng này). LLM request tối đa 2 MiB, response tối đa 4 MiB; từng trường MCP result/raw capture trên 1 MiB được thay bằng thông báo `captureOmitted` với số byte. Tool result trên 512 KiB không được đưa vào context model; thay bằng lỗi yêu cầu kết quả nhỏ hơn. Trace ghi request và response LLM được ghép từ stream, không giữ từng SSE frame hoặc suy nghĩ nội bộ. UI chỉ poll summary khi chạy, payload chi tiết tải khi chọn bước.
+**Bộ nhớ trace**
+
+Lens giữ tối đa 12 trace trong Live và loại dần trace cũ khi tổng vượt 16 MiB. Mỗi lượt có ngân sách 16 MiB cho payload phản hồi MCP, bản ghi giao tiếp và request/response LLM. Nếu kết quả trong bản ghi giao tiếp trùng với phản hồi MCP, Lens lưu một bản và khôi phục cả hai khi đọc. Khi payload không còn vừa ngân sách, Lens đánh dấu `captureOmitted`, giữ số byte và tiếp tục chạy. LLM request tối đa 2 MiB, response tối đa 4 MiB; từng trường MCP result/raw capture sau khi loại bản trùng trên 1 MiB được thay bằng thông báo `captureOmitted` với số byte. Tool result trên 512 KiB không được đưa vào context model; thay bằng lỗi yêu cầu kết quả nhỏ hơn. Trace ghi request và response LLM được ghép từ stream, không giữ từng SSE frame hoặc suy nghĩ nội bộ. UI chỉ poll summary khi chạy, payload chi tiết tải khi chọn bước.
 
 **Kiểm thử:** fixture OpenAI-compatible có streaming tool-call bị chia chunk + MCP stdio thật; kiểm tra vòng lặp đầy đủ, history, xác nhận/từ chối, callback approval cũ, tool không được phép, arguments sai, lỗi provider, stream đứt, Stop, giới hạn vòng lặp và cô lập key. Kiểm thử UI đi qua cấu hình → chat → approve → MCP → câu trả lời → export → Stop trên desktop/mobile. Cần cấu hình provider/key thật trong UI để kiểm tra model của anh.
 
@@ -264,6 +266,15 @@ Mở [Benchmarks](http://127.0.0.1:4318/?benchmarks=1) trong nhóm Test. Tính n
 
 Chọn tên tool để xem nhận định và gợi ý cần kiểm chứng. **Open trace** mở đúng case, lần lặp và bước đã chọn. Với chỉ số thời gian, Lens chọn lần gọi chậm nhất. Với token, Lens chọn phản hồi lớn nhất theo cột đang xếp hạng. Report cũ được phân tích từ trace cục bộ, không chạy lại MCP hay LLM.
 
+
+### Judge Inspector và đánh giá thủ công
+
+Trong **Reports → Test cases**, mở **Judge Inspector** ở ô của server và lượt chạy cần đánh giá. Có thể mở cùng cửa sổ từ **Compare traces**.
+
+- **Review history** lưu từng quyết định. Chọn một lần chấm để xem lý do, **Raw request** và **Raw response** (JSON, SSE hoặc lỗi HTTP). Dùng chế độ Tree để tìm key và value. Report cũ chỉ có điểm và lý do nếu chưa ghi payload.
+- **Re-judge** gửi câu hỏi, tiêu chí và câu trả lời đã lưu đến model và endpoint hiển thị. Có thể chỉnh tiêu chí cho riêng lần chấm này. Mỗi lần bấm có thể phát sinh chi phí Judge. Không gọi lại MCP hoặc agent. Các kiểm tra cố định như đơn vị, thời điểm và sai số vẫn áp dụng. Lần chấm không kết luận được sẽ giữ quyết định đã có.
+- **Manual review** yêu cầu lý do khi chọn Pass, Fail hoặc Inconclusive. Điểm thủ công được ưu tiên, kể cả sau khi chấm lại. Chọn **Restore automatic verdict** và ghi lý do để dùng lại điểm tự động.
+- Payload Judge lưu trong SQLite cùng vòng đời với report, không kèm header xác thực. File export report chứa lý do và lịch sử đánh giá nhưng không kèm raw payload Judge. Hãy kiểm tra nội dung trước khi chia sẻ.
 
 ### Cách chấm
 

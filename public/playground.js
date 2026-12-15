@@ -29,6 +29,11 @@ for(const type of ['th_open','td_open']){
   };
 }
 
+export function renderAnswer(body,text) {
+  try { body.innerHTML=markdown.render(text); }
+  catch { body.textContent=text; }
+}
+
 function chatTurn(run) {
   const user = document.createElement('article');
   user.className = 'pg-bubble user';
@@ -44,8 +49,7 @@ function chatTurn(run) {
     if(label.textContent!==title) label.textContent=title;
     const text = current.answer || (['running','approval_required'].includes(current.status)?'Working…':'');
     if(previous!==text){
-      try { body.innerHTML=markdown.render(text); }
-      catch { body.textContent=text; }
+      renderAnswer(body,text);
       previous=text;
     }
     for(const [node,value] of [[error,current.error],[notice,current.notice]]){
@@ -263,9 +267,12 @@ export function mountPlayground({token}){
   refresh(true);
 }
 
-export function openPayloadReader(title, request, response, side, search = '', labels = ['Request','Response']) {
+export function openPayloadReader(title, request, response, side, search = '', labels = ['Request','Response'], rawBodies) {
   const dialog = $('payloadReader');
   const body = $('readerBody');
+  const mode=$('readerMode'),previousMode=mode.value;
+  const rawOption=rawBodies?new Option('Raw','Raw'):null;
+  if(rawOption){mode.add(rawOption);mode.value='Raw';}
   $('readerTitle').textContent = title;
   const query = $('readerQuery');
   const prev = $('readerPrev'), next = $('readerNext');
@@ -350,17 +357,19 @@ export function openPayloadReader(title, request, response, side, search = '', l
     }
     body.replaceChildren();
     if (value === undefined) body.textContent = 'No payload captured.';
+    else if (rawBodies && mode.value==='Raw') body.textContent=rawBodies[side];
     else if ($('readerMode').value === 'JSON') body.textContent = JSON.stringify(value, null, 2);
     else body.append(jsonBranch('', value, true));
     body.scrollTop = 0;
     findMatches();
   }
-  $('readerMode').onchange = () => { if ($('readerMode').value === 'JSON') query.value = ''; draw(); };
+  $('readerMode').onchange = () => { if (mode.value !== 'Tree') query.value = ''; draw(); };
   dialog.onclose = () => {
     listeners.abort();
     dialog.onclose = null;
     body.replaceChildren();
     $('readerMode').onchange = null;
+    if(rawOption){rawOption.remove();mode.value=previousMode;}
     for (const button of dialog.querySelectorAll('[data-side]')) button.onclick = null;
   };
   draw();

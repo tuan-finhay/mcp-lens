@@ -252,11 +252,87 @@ test('extended rounds allow long tool chains while keeping a finite limit',async
 test('tool call budget stays at 24 for existing settings and scales for longer turns',async t=>{
   for(const [maxRounds,budget] of [[12,24],[13,26]]){
     const calls=Array.from({length:budget+1},(_,i)=>({...toolCall(),id:'call-'+i}));
-    const {pg,p,direct}=await setup(t,(data,res,n)=>response(res,{tool_calls:n===1?calls.slice(0,16):calls.slice(16)},'tool_calls'));
+    const {pg,p,direct}=await setup(t,(data,res,n)=>response(res,{tool_calls:n===1?calls.slice(0,budget):calls.slice(budget)},'tool_calls'));
     pg.configure({baseUrl:p.url,model:'fixture',maxRounds});
     pg.start({prompt:'Batch',tools:['weather']});
     await pg.task;
     assert.equal(direct.count,budget);
     assert.match(pg.runs[0].error,new RegExp(budget+' tool calls'));
   }
+});
+
+test('50 LLM rounds allow 100 fragmented tool calls in a single response and a final answer',async t=>{
+  const {pg,p,direct}=await setup(t,(data,res,n)=>{
+    if(n===2)return response(res,{content:'Done'});
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const last of [false,true]){
+      const tool_calls=Array.from({length:100},(_,i)=>({
+        index:i*2,...(last?{}:{id:'call-'+i,type:'function'}),
+        function:last?{arguments:'"Saigon"}'}:{name:'mcp_1',arguments:'{"city":'}
+      }));
+      res.write('data: '+JSON.stringify({choices:[{delta:{tool_calls},finish_reason:last?'tool_calls':null}]})+'\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  pg.configure({baseUrl:p.url,model:'fixture',maxRounds:50});
+  pg.start({prompt:'Batch',tools:['weather']});
+  await pg.task;
+  assert.equal(pg.runs[0].status,'completed',pg.runs[0].error);
+  assert.equal(direct.count,100);
+  assert.equal(p.requests[1].messages.filter(m=>m.role==='tool').length,100);
+});
+
+test('an oversized batch fails before dispatch even after earlier successful calls',async t=>{
+  const {pg,direct}=await setup(t,(data,res,n)=>response(res,{
+    tool_calls:Array.from({length:n===1?2:23},(_,i)=>({...toolCall(),id:n+'-'+i}))
+  },'tool_calls'));
+  pg.start({prompt:'Batch',tools:['weather']});
+  await pg.task;
+  assert.equal(direct.count,2);
+  assert.match(pg.runs[0].error,/Already used 2, remaining 22.*23 calls.*None of this batch ran/);
+});
+
+test('large batch crosses the old 6 MiB limit, keeps the wire result and finishes normally',async t=>{
+  const {pg,direct,store,p}=await setup(t,(data,res,n)=>n===1?
+    response(res,{tool_calls:Array.from({length:17},(_,i)=>({...toolCall(),id:'batch-'+i}))},'tool_calls'):
+    response(res,{content:'Done'}));
+  const structuredContent={items:['x'.repeat(100000)]};
+  const result={structuredContent,content:[{type:'text',text:JSON.stringify(structuredContent)}]};
+  direct.callTool=async(_, {trace})=>{
+    store.entries.push({...trace,id:trace.stepId,method:'tools/call',response:{jsonrpc:'2.0',result:structuredClone(result)}});
+    return {result};
+  };
+  pg.start({prompt:'Batch',tools:['weather']});
+  await pg.task;
+  const run=pg.runs[0];
+  assert.equal(run.status,'completed',run.error);
+  assert.equal(run.traceLimited,undefined);
+  assert.ok(Buffer.byteLength(JSON.stringify(run))>6*1024*1024);
+  assert.equal(p.requests[1].messages.filter(m=>m.role==='tool').length,17);
+  assert.equal(run.steps[1].wire[0].response.result,run.steps[1].response);
+  const {serializeTrace,parseTrace}=await import('../src/trace.js');
+  const saved=serializeTrace(run);
+  assert.ok(Buffer.byteLength(saved)<6*1024*1024);
+  assert.deepEqual(parseTrace(saved),JSON.parse(JSON.stringify(run)));
+});
+
+test('trace overflow omits payloads but preserves model input, usage and benchmark attribution',async t=>{
+  const {pg,direct,p}=await setup(t,(data,res,n)=>n<=21?
+    response(res,{tool_calls:[{...toolCall(),id:'id-'+n}]},'tool_calls'):
+    response(res,{content:'Finished'}));
+  direct.callTool=async()=>({result:{content:[{type:'text',text:'x'.repeat(80000)}]}});
+  pg.configure({baseUrl:p.url,model:'fixture',maxRounds:25});
+  pg.start({prompt:'Long trace',tools:['weather']});
+  await pg.task;
+  const run=pg.runs[0];
+  assert.equal(run.status,'completed',run.error);
+  assert.equal(run.answer,'Finished');
+  assert.equal(run.traceLimited,true);
+  assert.match(run.notice,/omitted/);
+  assert.equal(run.steps.at(-1).request.captureOmitted,true);
+  assert.equal(p.requests.at(-1).messages.filter(m=>m.role==='tool').length,21);
+  const {score}=await import('../src/benchmarks.js');
+  const summary=score(run,{});
+  assert.ok(summary.input>0);
+  assert.ok(summary.toolStats.every(s=>s.forwarded>=20000));
 });

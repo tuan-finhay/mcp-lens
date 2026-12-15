@@ -197,3 +197,21 @@ test('linked traffic reads the archived next round only, including legacy calls 
   h.db.prepare("DELETE FROM sessions WHERE kind='chat'").run();
   assert.throws(read,/no longer/);
 });
+
+test('chat storage round-trips shared wire results and preserves distinct transport data',async t=>{
+  const {TraceRecorder}=await import('../src/trace.js');
+  const h=new History(':memory:');
+  t.after(()=>h.close());
+  const run={id:'roundtrip',prompt:'Check traces',steps:[]};
+  const recorder=new TraceRecorder(run);
+  for(const value of ['same','different']){
+    const response=recorder.capture({value:'same'});
+    const wire=recorder.wire([{method:'tools/call',response:{id:1,result:{value}}}],response);
+    run.steps.push({type:'mcp',wire,response});
+  }
+  h.save('chat','s',run.prompt,run);
+  const data=JSON.parse(h.db.prepare('SELECT data FROM records WHERE rid=?').get(run.id).data);
+  assert.equal(data.steps[0].wire[0].response.result,undefined);
+  assert.equal(data.steps[1].wire[0].response.result.value,'different');
+  assert.deepEqual(h.read(h.list(0).sessions[0].id).items[0],run);
+});

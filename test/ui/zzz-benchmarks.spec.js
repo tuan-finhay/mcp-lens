@@ -85,6 +85,25 @@ test('benchmark real stdio tools, compare capabilities, approve, reload and insp
     await page.locator('#bmTraceGrid').getByText('Raw → LLM').first().click();
     await expect(page.locator('#pgDiffSummary')).toContainText('1 removed');
     await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+    await page.locator('#bmResult').getByRole('button',{name:'Judge Inspector'}).first().click();
+    const inspector=page.locator('#bmInspector');
+    await expect(inspector).toContainText('Price 42');
+    await inspector.getByText('Raw request').click();
+    await expect(page.locator('#readerBody')).toContainText('reviewer');
+    await page.keyboard.press('Escape');
+    await inspector.getByText('Raw response').click();
+    await expect(page.locator('#readerBody')).toContainText('choices');
+    await page.keyboard.press('Escape');
+    await inspector.getByText('Manual review',{exact:true}).click();
+    await page.locator('#bmVerdict').selectOption('fail');
+    await page.locator('#bmReason').fill('Check the source');
+    await inspector.getByText('Save review').click();
+    await expect(page.locator('#bmEffective')).toContainText('Manual · Failed');
+    await inspector.getByText('Re-judge',{exact:true}).click();
+    await expect(page.locator('#bmReviewStatus')).toContainText('Manual verdict still applies');
+    await expect(page.locator('#bmAttempt option')).toHaveCount(3);
+    await inspector.getByText('Close',{exact:true}).click();
+    await expect(page.locator('#bmResult .bm-fail')).toHaveCount(2);
     await page.locator('#bmReuse').click();
     await expect(page.locator('[data-key=contains]')).toHaveValue('42');
     await expect(page.locator('#bmJudgeModel')).toHaveValue('reviewer');
@@ -110,6 +129,6 @@ test('benchmark real stdio tools, compare capabilities, approve, reload and insp
     await expect(page.locator('#bmTotal')).toContainText('6 executions');
     await page.setViewportSize({width:390,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
-    expect(requests.map(r=>r.model)).toEqual(['fixture','fixture','reviewer','fixture','fixture','reviewer']);expect(errors).toEqual([]);
+    expect(requests.map(r=>r.model)).toEqual(['fixture','fixture','reviewer','fixture','fixture','reviewer','reviewer']);expect(errors).toEqual([]);
   } finally {llm.closeAllConnections();llm.close();}
 });

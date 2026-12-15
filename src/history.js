@@ -1,3 +1,4 @@
+import {serializeTrace,parseTrace} from './trace.js';
 import {recordedModelContent} from '../public/diff.js';
 import {shareJSON} from '../public/share.js';
 import {ToolMetrics} from './performance.js';
@@ -174,7 +175,7 @@ export class History {
     this.guard(()=>this.transaction(()=>this.write(kind,key,title,item)));
   }
   write(kind,key,title,item) {
-    const data = JSON.stringify(item);
+    const data = kind==='chat'?serializeTrace(item):JSON.stringify(item);
     const bytes = Buffer.byteLength(data);
     const groupKey = JSON.stringify([kind,key]);
     let group = this.groups.get(groupKey);
@@ -267,7 +268,7 @@ export class History {
     const items=this.db.prepare(`SELECT data,b.rid AS marked FROM records r LEFT JOIN bookmarks b USING(sid,rid)
       WHERE r.sid=? ORDER BY r.rowid`).all(id).map((row,i)=>{
         if(row.marked) bookmarks.push(i);
-        return JSON.parse(row.data);
+        return session.kind==='chat'&&!session.imported?parseTrace(row.data):JSON.parse(row.data);
       });
     return {format,...session,pinned:!!meta?.pinned,note:meta?.note || '',bookmarks,items};
   }

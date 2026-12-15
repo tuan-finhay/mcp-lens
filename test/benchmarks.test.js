@@ -240,3 +240,67 @@ test('insight severity distinguishes failed calls, optimization signals and spar
   assert.equal(check({forwarded:5000}).severity,'warning');
   assert.equal(check({status:'error',ms:1200}).severity,'error');
 });
+
+test('review history and raw payloads survive reopen, re-judge offline from MCP, manual decision wins',async t=>{
+  const {bench,requests,pool,file,pg}=await setup(t);
+  const input={...suite,repeats:1};
+  const {id}=bench.action('start',{suite:input,confirm:bench.plan(input).key});
+  await bench.task;
+  const db=new History(file); t.after(()=>db.close());
+  const saved=new Benchmarks(db.db,pg,pool);
+  const key={id,seq:0};
+  const start=await saved.action('review',key);
+  assert.equal(start.version,1);
+  assert.equal(start.result.pass,true);
+  const raw=await saved.action('judge-payload',{...key,attempt:0});
+  assert.deepEqual(JSON.parse(raw.request),requests[2]);
+  assert.ok(JSON.parse(raw.response).choices.length);
+  assert.doesNotMatch(JSON.stringify(raw),/private-key/);
+  await assert.rejects(saved.action('manual',{...key,version:1,pass:false,reason:'  '}),/reason/);
+  await saved.action('manual',{...key,version:1,pass:false,reason:'Not enough evidence'});
+  await assert.rejects(saved.action('manual',{...key,version:1,pass:true,reason:'stale'}),/changed/);
+  for(const c of pool.clients.values())await c.close();
+  const before=requests.length;
+  const retry={...key,version:2,reference:'Updated rubric',destination:start.destination};
+  await assert.rejects(saved.action('rejudge',{...retry,destination:{}}),/changed/);
+  await saved.action('rejudge',retry);
+  assert.equal(requests.length,before+1);
+  assert.ok(!requests.at(-1).tools);
+  const body=JSON.parse(requests.at(-1).messages[1].content);
+  assert.equal(body.answer,start.answer);
+  assert.equal(body.reference,retry.reference);
+  const current=bench.action('report',{id}).results[0];
+  assert.equal(current.pass,false);
+  assert.equal(current.autoPass,true);
+  assert.equal(current.reviews.length,3);
+  assert.equal(current.manual.reason,'Not enough evidence');
+  await saved.action('restore',{...key,version:3,reason:'Reviewed evidence'});
+  assert.equal(bench.action('report',{id}).results[0].pass,true);
+  assert.ok(!JSON.stringify(bench.action('report',{id})).includes('Updated rubric'));
+  saved.action('delete',{id});
+  await assert.rejects(saved.action('judge-payload',{...key,attempt:0}),/No Judge payload/);
+});
+
+test('Judge retains SSE frames and error bodies, masking provider credentials',async t=>{
+  const {judgeAnswer}=await import('../src/benchmark-reviews.js');
+  const frame='data: '+JSON.stringify({choices:[{delta:{content:'{"pass":null,"reason":"Need more evidence"}'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
+  let fail=false;
+  const server=http.createServer((req,res)=>{
+    if(fail){res.writeHead(429);res.end('limited private-test-key');return;}
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.write(frame.slice(0,16));res.end(frame.slice(16));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const config={model:'judge',apiKey:'private-test-key',baseUrl:'http://127.0.0.1:'+server.address().port,maxTokens:256};
+  const run=()=>judgeAnswer(config,suite.cases[0],'private-test-key',new AbortController().signal);
+  const first=await run();
+  assert.equal(first.raw.response,frame);
+  assert.equal(first.grade.reason,'Need more evidence');
+  assert.doesNotMatch(first.raw.request,/private-test-key/);
+  fail=true;
+  const retry=await run();
+  assert.equal(retry.grade.http,429);
+  assert.equal(retry.raw.response,'limited [redacted]');
+  assert.doesNotMatch(JSON.stringify(retry),/private-test-key/);
+});

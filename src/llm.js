@@ -27,7 +27,11 @@ export function normalizeConfig(input, previous) {
 }
 export function publicConfig(config) { if(!config)return null; const {apiKey,...safe}=config; return {...safe,hasKey:Boolean(apiKey)}; }
 export function redact(value,key) { const text=typeof value === 'string' ? value : JSON.stringify(value); return key ? text.split(key).join('[redacted]') : text; }
-export async function completion(config, request, {signal,onUpdate=()=>{},onHeaders=()=>{},onFirstToken=()=>{}}={}) {
+// One budget per agent turn. Stream fragments can repeat a tool index and
+// providers may use sparse indexes, so count distinct calls, not index values.
+export async function completion(config, request, {signal,usedToolCalls=0,onRaw,onUpdate=()=>{},onHeaders=()=>{},onFirstToken=()=>{}}={}) {
+  const limit=Math.max(24,2*(config.maxRounds??6));
+  const remaining=limit-usedToolCalls;
   const response=await fetch(`${config.baseUrl}/chat/completions`,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Accept:'text/event-stream, application/json',...(config.apiKey ? {Authorization:`Bearer ${config.apiKey}`} : {})},body:JSON.stringify(request),signal});
   onHeaders({status:response.status,requestId:response.headers.get('x-request-id')});
   // Bound the stream including error bodies, so a stalled/misbehaving provider cannot grow RAM forever.
@@ -49,7 +53,10 @@ export async function completion(config, request, {signal,onUpdate=()=>{},onHead
     if(typeof delta.content==='string')text+=delta.content;
     for(const call of delta.tool_calls || []) {
       const index=call.index ?? calls.size;
-      if(!Number.isInteger(index) || index<0 || index>15)throw Error('Too many tool calls in one LLM response (max 16).');
+      if(!Number.isSafeInteger(index) || index<0)throw Error('Invalid tool call index in LLM response.');
+      if(!calls.has(index) && calls.size>=remaining){
+        throw Error(`Turn limit: ${limit} tool calls. Already used ${usedToolCalls}, remaining ${remaining}. The model requested at least ${calls.size+1} calls in this response. None of this batch ran. Split the task or increase Maximum LLM rounds.`);
+      }
       const current=calls.get(index) || {id:'',type:'function',function:{name:'',arguments:''}};
       if(call.id)current.id+=call.id;
       if(call.type && call.type!=='function')throw Error('Unsupported LLM tool-call type.');
@@ -63,14 +70,18 @@ export async function completion(config, request, {signal,onUpdate=()=>{},onHead
     while(true){
       const result=await reader.read(); if(result.done)break;
       bytes+=result.value.byteLength;if(bytes>4*1024*1024)throw Error('LLM response exceeded 4 MiB capture limit.');
-      buffer+=decoder.decode(result.value,{stream:true});
+      const part=decoder.decode(result.value,{stream:true});
+      onRaw?.(part);
+      buffer+=part;
       if(sse){
         let match;while((match=/\r?\n\r?\n/.exec(buffer))){const frame=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).replace(/^ /,'')).join('\n');if(data)chunk(data);}
         if(done)break;
         if(buffer.length>1024*1024)throw Error('LLM stream frame exceeded 1 MiB.');
       }
     }
-    buffer+=decoder.decode();
+    const tail=decoder.decode();
+    onRaw?.(tail);
+    buffer+=tail;
     if(!response.ok)throw Error(`LLM HTTP ${response.status}: ${buffer.slice(0,1500)}`);
     if(!sse)chunk(buffer);
     else if(buffer.trim() && !done){const data=buffer.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(data)chunk(data);}

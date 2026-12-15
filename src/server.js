@@ -109,7 +109,7 @@ export function createApp({ port = 4318, upstream, store = new CaptureStore(), v
         if (path === '/api/providers/state') return json(providers.state());
         if (path === '/api/providers/models') return json(await providers.models(await body(req)));
         if (path.startsWith('/api/providers/')) return json(await providers.edit(path.slice('/api/providers/'.length),await body(req)));
-        if (path.startsWith('/api/bench/')) return json(benchmarks.action(path.slice(11),await body(req,2*1024*1024)));
+        if (path.startsWith('/api/bench/')) return json(await benchmarks.action(path.slice(11),await body(req,2*1024*1024)));
         if (path === '/api/eval/state') return json(evaluations.state());
         if (path === '/api/eval/save') return json(evaluations.save(await body(req,1024*1024)));
         if (path === '/api/eval/get') return json(evaluations.get((await body(req)).name));
@@ -185,7 +185,7 @@ export function createApp({ port = 4318, upstream, store = new CaptureStore(), v
         res.setHeader('Cache-Control','private, max-age=3600');
         return res.end(await readFile(asset));
       }
-      const files = { '/ui.js':'ui.js','/providers.js':'providers.js', '/benchmarks.js':'benchmarks.js', '/benchmark-insights.js':'benchmark-insights.js', '/share.js':'share.js', '/workspace.js':'workspace.js', '/cost.js':'cost.js', '/collections.js':'collections.js', '/regression.js':'regression.js', '/diff.js':'diff.js', '/protocol.js':'protocol.js', '/waterfall.js':'waterfall.js', '/evaluations.js':'evaluations.js', '/optimizer.js':'optimizer.js', '/performance.js':'performance.js', '/':'index.html','/replay.js':'replay.js','/history.js':'history.js','/app.js':'app.js','/tool-policy.js':'tool-policy.js','/permissions.js':'permissions.js','/direct.js':'direct.js','/playground.js':'playground.js','/style.css':'style.css' }; const file = files[path];
+      const files = { '/ui.js':'ui.js','/providers.js':'providers.js', '/benchmarks.js':'benchmarks.js', '/benchmark-review.js':'benchmark-review.js', '/benchmark-insights.js':'benchmark-insights.js', '/share.js':'share.js', '/workspace.js':'workspace.js', '/cost.js':'cost.js', '/collections.js':'collections.js', '/regression.js':'regression.js', '/diff.js':'diff.js', '/protocol.js':'protocol.js', '/waterfall.js':'waterfall.js', '/evaluations.js':'evaluations.js', '/optimizer.js':'optimizer.js', '/performance.js':'performance.js', '/':'index.html','/replay.js':'replay.js','/history.js':'history.js','/app.js':'app.js','/tool-policy.js':'tool-policy.js','/permissions.js':'permissions.js','/direct.js':'direct.js','/playground.js':'playground.js','/style.css':'style.css' }; const file = files[path];
       if (!file || req.method !== 'GET') { res.writeHead(404); return res.end(); }
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
       res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'); res.end(await readFile(new URL(file, root)));

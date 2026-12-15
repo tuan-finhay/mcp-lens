@@ -1,3 +1,4 @@
+import {mountReview} from './benchmark-review.js';
 import {aggregateTools,diagnose} from './benchmark-insights.js';
 import {styleButton} from './ui.js';
 import {mountModelCombo,provider,options,onProviders,visibleModels,models,suggestions} from './providers.js';
@@ -221,7 +222,7 @@ function reportStats(report,server){
   return {server,rows,scored:scored.length,correct:correct.length,successes,calls,p50:percentile(.5),p95:percentile(.95),
     repeats:sum(rows,'duplicates'),errors:sum(rows,'errors'),denied:sum(rows,'denied')};
 }
-function overview(parent,report,trace){
+function overview(parent,report,trace,review){
   const {suite,results,servers,config}=report;
   const stats=servers.map(s=>reportStats(report,s)).sort((a,b)=>b.correct-a.correct||b.successes-a.successes);
   parent.append(el('h2','Overview'),el('p','Ordered by verified passes, then completed tasks with tool results. Unchecked answers remain ungraded. Only compare equal sample sizes.'));
@@ -230,6 +231,7 @@ function overview(parent,report,trace){
   row('Executions',s=>s.rows.length);
   row('Tool-backed answers',s=>s.successes+' / '+s.rows.length+' · '+rate(s.successes,s.rows.length));
   row('Passed / graded',s=>s.correct+' / '+s.scored+' · '+rate(s.correct,s.scored));
+  row('Manual verdicts',s=>s.rows.filter(r=>r.manual).length);
   row('Ungraded',s=>s.rows.length-s.scored);
   row('Avg calls',s=>fmt(avg(s.rows,'calls')));
   row('Tool errors',s=>s.errors+' / '+s.calls+' · '+rate(s.errors,s.calls));
@@ -251,7 +253,7 @@ function overview(parent,report,trace){
   metric('Avg cost',s=>usd(avg(s.rows,'cost')));
   metric('Total agent cost',s=>usd(avg(s.rows,'cost')==null?null:sum(s.rows,'cost')));
   metric('Total judge cost',s=>{
-    const grades=s.rows.map(r=>r.judge).filter(Boolean);
+    const grades=s.rows.flatMap(r=>r.reviews?.filter(e=>e.kind==='judge')??(r.judge?[r.judge]:[]));
     return usd(avg(grades,'cost')==null?null:sum(grades,'cost'));
   });
   parent.append(el('h2','Findings'));
@@ -273,7 +275,7 @@ function overview(parent,report,trace){
     if(peak?.forwarded>4000)notes.push('Largest model payload in case '+(peak.index+1)+' (≈ '+fmt(peak.forwarded)+' tokens). Check pagination and field selection.');
     if(s.rows.some(r=>r.problems.some(p=>/tolerance|mismatch/.test(p))))notes.push('Reference mismatch. Check units, date and adjustment basis.');
     if(s.rows.some(r=>!r.grounded))notes.push('Some tasks had no forwarded successful tool call. Review coverage and permissions.');
-    if(s.rows.some(r=>r.pass===null))notes.push('Add answer checks or a reference to grade remaining answers.');
+    if(s.rows.some(r=>r.pass===null&&!r.judge&&!r.manual))notes.push('Add answer checks or a reference to grade remaining answers.');
     if(notes.length)findings.append(el('li',label(s.server)+' · '+notes.join(' ')));
   }
   if(!findings.children.length)findings.append(el('li','No automatic findings on these samples.'));
@@ -287,10 +289,14 @@ function overview(parent,report,trace){
     add([task,...servers.map(s=>{
       const r=rows.find(r=>r.server===s.id);
       if(!r)return '—';
-      const cell=el('div',r.pass==null?'Ungraded':r.pass?'Passed':'Failed',r.pass==null?'':r.pass?'bm-pass':'bm-fail');
+      const cell=el('div',r.pass==null?(r.manual||r.judge?'Inconclusive':'Ungraded'):r.pass?'Passed':'Failed',r.pass==null?'':r.pass?'bm-pass':'bm-fail');
       cell.append(el('small',r.calls+' calls · '+fmt(r.latency)+' ms'));
       if(r.observation)cell.append(el('small',[r.observation.value,r.observation.unit,r.observation.asOf].join(' ')));
-      if(r.problems.length)cell.append(el('small',r.problems[0].slice(0,100)));
+      if(r.manual)cell.append(el('small','Manual · '+r.manual.reason.slice(0,100)));
+      else if(r.problems.length)cell.append(el('small',r.problems[0].slice(0,100)));
+      const inspect=btn('Judge Inspector',()=>review(report,r));
+      inspect.title=label(s)+' · Case '+(index+1)+' · Run '+(repeat+1);
+      cell.append(inspect);
       return cell;
     }),btn('Compare traces',()=>trace(c,rows))]);
   }
@@ -307,6 +313,18 @@ export function mountBenchmarks(token){
     if(!r.ok)throw Error(await r.text());
     return r.json();
   }
+  const review=mountReview(api,async ({id,seq})=>{
+    if(report?.id!==id)return;
+    const updated=await api('report',{id});
+    if(report?.id!==id)return;
+    const row=report.results.find(r=>r.seq===seq);
+    Object.assign(row,updated.results.find(r=>r.seq===seq));
+    const panel=$('Result').querySelector('.bm-insights');
+    if(panel){
+      while(panel.nextSibling)panel.nextSibling.remove();
+      overview($('Result'),report,trace,review);
+    }
+  });
   const combos={
     Models:mountModelCombo($('Model'),'test','bmModels'),
     JudgeModels:mountModelCombo($('JudgeModel'),'judge','bmJudgeModels')
@@ -490,11 +508,22 @@ export function mountBenchmarks(token){
       col.append(el('h3',label(server)),el('p',r.calls+' calls · '+fmt(r.latency)+' ms · '+usd(r.cost)),
         el('p','LLM '+fmt(r.llm)+' ms · MCP '+fmt(r.mcp)+' ms · Approval '+fmt(r.approval)+' ms'),
         el('p','Input '+fmt(r.input)+' · Output '+fmt(r.output)+' · Forwarded ≈ '+fmt(r.forwarded)));
-      if(r.problems.length)col.append(el('p',r.problems.join(' · '),'bm-fail'));
-      if(r.judge)col.append(el('p','Judge · '+(r.judge.model||current.config.model)+' · '+r.judge.reason));
+      const grade=el('div');
+      function renderGrade(){
+        grade.replaceChildren();
+        if(r.problems.length)grade.append(el('p',r.problems.join(' · '),'bm-fail'));
+        if(r.manual)grade.append(el('p','Manual · '+(r.manual.pass==null?'Inconclusive':r.manual.pass?'Passed':'Failed')+' · '+r.manual.reason));
+        if(r.judge)grade.append(el('p','Judge · '+(r.judge.model||current.config.model)+' · '+r.judge.reason));
+      }
+      renderGrade();
+      col.append(grade,btn('Judge Inspector',async()=>{
+        await review(current,r);
+        $('Inspector').addEventListener('close',renderGrade,{once:true});
+      }));
       const run=await api('trace',{id:current.id,seq:r.seq});
       if(!col.isConnected)return;
       if(!run){col.append(el('p','Trace unavailable'));continue;}
+      if(run.traceLimited)col.append(el('p',run.notice));
       col.append(el('h4','Answer'),el('pre',run.answer||run.error||'—'));
       if(run.steps.length)col.append(btn('Waterfall',()=>openWaterfall(run,openPayloadReader)));
       for(const [i,s] of run.steps.entries()){
@@ -537,7 +566,7 @@ export function mountBenchmarks(token){
     body.append(el('p','Test · '+report.config.baseUrl+(report.suite.judge?' · Judge · '+(report.preview.judgeUrl||report.config.baseUrl):'')));
     const panel=el('section',null,'bm-insights');
     body.append(panel);
-    overview(body,report,trace);
+    overview(body,report,trace,review);
     const legacy=result.results.filter(r=>r.calls&&!r.toolStats);
     try{
       for(let i=0;i<legacy.length;i+=8){
