@@ -38,11 +38,20 @@ export function mountPermissions({token, selectedSlot, close}) {
       $('toolAnnotations').querySelector('details').open = false;
       $('toolAnnotations').showModal();
   }
+  const selectAll = $('permAll');
+  function syncSelection(visible) {
+    const count = visible.filter(tool => tool.exposed).length;
+    selectAll.disabled = !visible.length;
+    selectAll.checked = count > 0 && count === visible.length;
+    selectAll.indeterminate = count > 0 && count < visible.length;
+    $('permCount').textContent = visible.length ? count + '/' + visible.length : '';
+  }
   function render() {
     if (!profile) return;
     const visible = profile.tools.filter(matches);
     $('permScope').textContent = visible.length + ' matching / ' + profile.tools.length + ' tools';
     $('permBulk').disabled = !visible.length;
+    syncSelection(visible);
     const rows = visible.map(tool => {
       const row = document.createElement('div');
       row.className = 'perm-row';
@@ -50,7 +59,7 @@ export function mountPermissions({token, selectedSlot, close}) {
       const check = document.createElement('input');
       check.type = 'checkbox';
       check.checked = tool.exposed;
-      check.onchange = () => { tool.exposed = check.checked; };
+      check.onchange = () => { tool.exposed = check.checked; syncSelection(visible); };
       label.append(check, tool.name);
       const description = document.createElement('span');
       description.textContent = tool.description || '';
@@ -112,6 +121,7 @@ export function mountPermissions({token, selectedSlot, close}) {
   function reset() {
     generation++;
     profile = null;
+    syncSelection([]);
     $('permItems').replaceChildren();
     $('permScope').textContent = '';
     for (const id of ['permEnabled','permGroup','permSearch','permBulk','permSave']) $(id).disabled = true;
@@ -119,15 +129,18 @@ export function mountPermissions({token, selectedSlot, close}) {
   }
   $('permSearch').oninput = render;
   $('permGroup').onchange = render;
-  $('permBulk').onchange = event => {
-    if (!profile) return;
-    const action = event.target.value;
+  function applyBulk(action) {
+    if (!profile || !action) return;
     for (const tool of profile.tools.filter(matches)) {
       if (action === 'include' || action === 'exclude') tool.exposed = action === 'include';
       else tool.mode = action;
     }
-    event.target.value = '';
     render();
+  }
+  selectAll.onchange = () => applyBulk(selectAll.checked ? 'include' : 'exclude');
+  $('permBulk').onchange = event => {
+    applyBulk(event.target.value);
+    event.target.value = '';
   };
 
   $('permSave').onclick = async () => {

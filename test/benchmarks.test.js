@@ -1,3 +1,4 @@
+import {aggregateTools,diagnose} from '../public/benchmark-insights.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -51,6 +52,11 @@ test('live bench isolates catalogs, rotates trials, grades numeric answers and p
   const other=new History(file);
   const saved=new Benchmarks(other.db,pg,pool);
   const report=saved.action('report',{id});
+  const derived=saved.action('insights',{id,seqs:[0,1]});
+  assert.deepEqual(derived.map(d=>d.toolStats),report.results.slice(0,2).map(r=>r.toolStats));
+  assert.equal(derived[0].toolStats[0].name,names[0]);
+  assert.equal(derived[0].toolStats[0].forwarded,report.results[0].forwarded);
+  assert.throws(()=>saved.action('insights',{id,seqs:Array(9).fill(0)}),/batch/);
   assert.equal(report.status,'completed');
   assert.deepEqual(report.results.map(r=>r.server),[0,1,1,0]);
   assert.deepEqual(report.results.map(r=>r.pass),[true,false,false,true]);
@@ -195,4 +201,42 @@ test('shared provider uses separate role defaults, suite overrides and one crede
   assert.ok(!requests[2].tools);
   await bench.providers.edit('save',{...pg.config,id:'playground',judgeModel:''});
   assert.equal(bench.plan({...input,model:'custom-test'}).preview.judgeModel,'custom-test');
+});
+
+test('tool insights separate names by server and link peak tokens and execution time to different steps',()=>{
+  const call=(id,ms)=>({type:'mcp',status:'success',executionMs:ms,durationMs:7000,approvalMs:3000,
+    request:{name:'@1/list',toolCallId:id,arguments:{}},response:{structuredContent:{items:Array(120).fill('abc')}}});
+  const llm=(id,content)=>({type:'llm',requestStartedAt:1,request:{messages:[{role:'tool',tool_call_id:id,content}]}});
+  const steps=[call('a',50),llm('a','x'.repeat(200)),call('b',2500),llm('b','small')];
+  const first=score({steps,answer:'done',status:'completed',durationMs:15000},{});
+  const second=score({steps:[{...call('c',null),status:'denied'}],answer:'',durationMs:10},{});
+  const groups=aggregateTools({servers:[{id:1},{id:2}],results:[
+    {...first,seq:4,server:1},{...second,seq:5,server:2}
+  ]});
+  assert.equal(groups.length,2);
+  const [a,b]=groups;
+  assert.equal(a.duplicates,1);
+  assert.equal(a.peak.forwarded.step,0);
+  assert.equal(a.peak.ms.step,2);
+  assert.equal(a.peak.ms.row.seq,4);
+  assert.equal(a.maxMs,2500);
+  assert.equal(a.avgMs,1275);
+  assert.equal(a.forwarded,52);
+  assert.equal(a.serverTokens,52);
+  const finding=diagnose(a,a.peak.forwarded,'forwarded');
+  assert.equal(finding.severity,'warning');
+  assert.match(finding.notes.join(' '),/120 items returned with no arguments/);
+  assert.equal(b.avgMs,null);
+  assert.equal(b.delivered,0);
+  assert.equal(b.serverTokens,0);
+  assert.doesNotMatch(JSON.stringify(first.toolStats),/abc|arguments/);
+});
+
+test('insight severity distinguishes failed calls, optimization signals and sparse samples',()=>{
+  const check=call=>diagnose({timed:1,duplicates:0},{status:'success',ms:50,...call},'avgMs');
+  assert.equal(check({}).severity,'neutral');
+  assert.equal(check({}).limited,true);
+  assert.equal(check({ms:1200}).severity,'warning');
+  assert.equal(check({forwarded:5000}).severity,'warning');
+  assert.equal(check({status:'error',ms:1200}).severity,'error');
 });

@@ -1,3 +1,4 @@
+import {aggregateTools,diagnose} from './benchmark-insights.js';
 import {styleButton} from './ui.js';
 import {mountModelCombo,provider,options,onProviders,visibleModels,models,suggestions} from './providers.js';
 import {openPayloadReader,openModelDiff} from './playground.js';
@@ -118,6 +119,98 @@ function suite(){
       return c;
     })};
 }
+function performanceInsights(parent,report,trace) {
+  const groups=aggregateTools(report);
+  parent.replaceChildren();
+  const header=el('div',null,'bm-line'),server=el('select'),sort=el('select');
+  header.append(el('h2','Performance insights'));
+  parent.append(header);
+  if(!groups.length){
+    parent.append(el('p','No tool calls recorded for these executions.'));
+    return;
+  }
+  server.setAttribute('aria-label','Filter insights by server');
+  server.add(new Option('All servers',''));
+  for(const s of report.servers)server.add(new Option(label(s),s.id));
+  sort.setAttribute('aria-label','Rank tools by');
+  const metrics={forwarded:'Tokens to LLM',raw:'Raw tokens',maxMs:'Peak latency',avgMs:'Avg latency',calls:'Calls'};
+  for(const [value,text] of Object.entries(metrics))sort.add(new Option(text,value));
+  header.append(server,sort);
+  const focus=el('article',null,'bm-diagnosis'),list=el('div');
+  parent.append(focus,list,el('p','Token estimates use 4 bytes per token and count each tool response once, excluding schemas and replayed context. Share is relative to each server. MCP timings exclude approval and LLM time. A dash means no recorded measurement.'));
+  function draw(){
+    const metric=sort.value;
+    const ranked=groups.filter(g=>!server.value||String(g.server.id)===server.value)
+      .sort((a,b)=>(b[metric]??-1)-(a[metric]??-1)||b.forwarded-a.forwarded);
+    list.replaceChildren();
+    focus.hidden=!ranked.length;
+    if(!ranked.length){list.append(el('p','No tool calls recorded for this server.'));return;}
+    const add=table(list,['Tool / server','Calls','Raw ≈','To LLM ≈','Share','Avg ms','Peak ms','Inspect']);
+    const byTime=metric==='avgMs'||metric==='maxMs';
+    const sampleFor=g=>(byTime?g.peak.ms:g.peak[metric])??g.peak.forwarded??g.peak.raw;
+    function show(g){
+      const call=sampleFor(g);
+      const {row}=call;
+      const heading=el('div',null,'bm-line');
+      const diagnosis=diagnose(g,call,metric);
+      parent.dataset.severity=diagnosis.severity;
+      const [title,icon]={
+        error:['Call failed','ri-error-warning-line'],
+        warning:['Needs review','ri-alert-line'],
+        neutral:[diagnosis.limited?'Limited data':'Observation','ri-information-line']
+      }[diagnosis.severity];
+      const badge=el('span',title,'bm-severity');
+      const symbol=el('i',null,icon);
+      symbol.setAttribute('aria-hidden','true');
+      badge.prepend(symbol);
+      heading.append(badge,el('strong',g.name),el('span',label(g.server)),btn('Open trace',()=>inspect(call)));
+      const facts=el('div',null,'bm-facts');
+      for(const [title,value] of [
+        ['Case '+(row.index+1)+' · Run '+(row.repeat+1),'Step '+(call.step+1)],
+        ['Raw tokens ≈',fmt(call.raw)],['To LLM ≈',fmt(call.forwarded)],
+        ['MCP time',call.ms==null?'—':fmt(call.ms)+' ms']
+      ]){
+        const fact=el('div');fact.append(el('small',title),el('strong',value));facts.append(fact);
+      }
+      const notes=el('ul');
+      for(const text of diagnosis.notes)notes.append(el('li',text));
+      const basis=byTime && g.timed?'Slowest recorded call':metric==='raw'||!g.delivered?'Largest raw response':'Largest message to LLM';
+      const summary=el('p',basis+' · '+g.calls+' call'+(g.calls===1?'':'s')+' in report'+
+        (g.serverTokens?' · '+rate(g.forwarded,g.serverTokens)+' of this server’s tool tokens to LLM':''));
+      focus.replaceChildren(heading,summary,facts,notes);
+      for(const button of list.querySelectorAll('[aria-pressed]'))
+        button.setAttribute('aria-pressed',String(button===g.button));
+    }
+    function inspect(call){
+      const {row}=call;
+      const rows=report.results.filter(r=>r.index===row.index&&r.repeat===row.repeat);
+      return trace(report.suite.cases[row.index],rows,{seq:row.seq,step:call.step});
+    }
+    for(const g of ranked){
+      const name=el('div');
+      g.button=el('button',g.name);
+      g.button.type='button';
+      g.button.onclick=()=>show(g);
+      g.button.setAttribute('aria-pressed','false');
+      name.append(g.button,el('small',label(g.server)+(g.errors?' · '+g.errors+' errors':'')));
+      const share=el('div',rate(g.forwarded,g.serverTokens));
+      if(g.serverTokens){
+        const bar=el('progress');bar.max=g.serverTokens;bar.value=g.forwarded;
+        bar.setAttribute('aria-label','Share of server tool tokens');share.append(bar);
+      }
+      const sample=sampleFor(g);
+      const link=el('button','Trace');
+      link.type='button';
+      link.onclick=()=>attempt(()=>inspect(sample));
+      add([name,fmt(g.calls),fmt(g.raw),g.delivered?fmt(g.forwarded):'—',share,
+        fmt(g.avgMs),fmt(g.maxMs),link]);
+    }
+    show(ranked[0]);
+  }
+  server.onchange=sort.onchange=draw;
+  draw();
+}
+
 function reportStats(report,server){
   const rows=report.results.filter(r=>r.server===server.id);
   const scored=rows.filter(r=>r.pass!=null),correct=scored.filter(r=>r.pass);
@@ -383,12 +476,13 @@ export function mountBenchmarks(token){
       await show('reports');document.getElementById('benchPanel').scrollTop=0;
     }else progress(active);
   }
-  async function trace(c,rows){
+  async function trace(c,rows,target){
     const grid=$('TraceGrid'),dialog=$('Traces');
     const current=report;
     grid.replaceChildren();$('TraceTitle').textContent=c.prompt;
     dialog.onclose=()=>grid.replaceChildren();
     dialog.showModal();
+    let selected;
     for(const server of current.servers){
       const r=rows.find(row=>row.server===server.id);
       if(!r)continue;
@@ -406,7 +500,8 @@ export function mountBenchmarks(token){
       for(const [i,s] of run.steps.entries()){
         const line=el('div',null,'bm-step');
         const link=btn((i+1)+'. '+s.label,()=>openPayloadReader(s.label,s.request,s.response??s.error,'response'));
-        line.append(link,el('small',s.status+' · '+fmt(s.durationMs)+' ms'));
+        line.append(link,el('small',s.status+' · '+fmt(s.durationMs)+' ms total'+
+          (s.type==='mcp'&&s.executionMs!=null?' · '+fmt(s.executionMs)+' ms MCP':'')));
         if(s.type==='mcp'){
           if(s.response && !s.response.captureOmitted){
             const m=metrics(s.response);
@@ -415,22 +510,48 @@ export function mountBenchmarks(token){
           const modelContent=recordedModelContent(run.steps,i);
           if(modelContent!=null && s.response && !s.response.captureOmitted)line.append(btn('Raw → LLM',()=>openModelDiff({...s,modelContent})));
         }
+        if(target?.seq===r.seq && target.step===i){
+          line.classList.add('bm-target');
+          selected=link;
+        }
         col.append(line);
       }
     }
+    if(selected?.isConnected){
+      selected.focus({preventScroll:true});
+      selected.parentElement.scrollIntoView({block:'center',inline:'center'});
+    }
   }
+  let reportRequest=0;
   async function read(){
+    const revision=++reportRequest;
     const id=$('Runs').value,body=$('Result');
     body.replaceChildren();report=null;
     for(const name of ['Delete','Export','Reuse'])$(name).disabled=true;
     if(!id){body.append(el('p','Completed and stopped benchmarks will appear here.'));return;}
     const result=await api('report',{id});
-    if(id!==$('Runs').value)return;
+    if(revision!==reportRequest || id!==$('Runs').value)return;
     report=result;
     $('Reuse').disabled=$('Export').disabled=false;$('Delete').disabled=report.status==='running';
     body.append(el('p',report.name+' · '+report.status+' · '+report.results.length+' / '+report.preview.total+' executions · Test '+report.config.model+(report.suite.judge?' · Judge '+(report.preview.judgeModel||report.config.model):'')));
     body.append(el('p','Test · '+report.config.baseUrl+(report.suite.judge?' · Judge · '+(report.preview.judgeUrl||report.config.baseUrl):'')));
+    const panel=el('section',null,'bm-insights');
+    body.append(panel);
     overview(body,report,trace);
+    const legacy=result.results.filter(r=>r.calls&&!r.toolStats);
+    try{
+      for(let i=0;i<legacy.length;i+=8){
+        panel.textContent='Analyzing saved traces… '+i+' / '+legacy.length;
+        const rows=legacy.slice(i,i+8);
+        const batch=await api('insights',{id,seqs:rows.map(r=>r.seq)});
+        if(report!==result)return;
+        for(const [j,r] of rows.entries()){
+          if(!batch[j]?.toolStats)throw Error('Saved trace unavailable.');
+          r.toolStats=batch[j].toolStats;
+        }
+      }
+      performanceInsights(panel,result,trace);
+    }catch(error){panel.textContent='Performance insights unavailable. '+error.message;}
   }
   $('Reload').onclick=()=>attempt(async()=>{await refresh();if(tab==='reports')await read();});
   $('Servers').onchange=selection;$('Repeat').oninput=totals;

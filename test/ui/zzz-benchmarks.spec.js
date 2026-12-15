@@ -69,6 +69,15 @@ test('benchmark real stdio tools, compare capabilities, approve, reload and insp
     await expect(page.locator('#bmResult .bm-fail')).toHaveCount(1);
     await page.screenshot({path:'artifacts/bench-report.png'});
     await page.reload();await page.locator('[data-bm=reports]').click();
+    const insights=page.locator('.bm-insights');
+    await expect(insights.locator('tbody tr')).toHaveCount(2);
+    await insights.getByLabel('Rank tools by').selectOption('maxMs');
+    await insights.getByLabel('Filter insights by server').selectOption('0');
+    await expect(insights.locator('tbody tr')).toHaveCount(1);
+    await expect(insights.locator('article')).toContainText('get_stock_quote');
+    await insights.getByRole('button',{name:'Open trace'}).click();
+    await expect(page.locator('#bmTraceGrid .bm-target')).toContainText('get_stock_quote');
+    await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Compare traces'}).click();
     await expect(page.locator('#bmTraceGrid')).toContainText('Price 42');
     await expect(page.locator('#bmTraceGrid')).toContainText('Price 43');

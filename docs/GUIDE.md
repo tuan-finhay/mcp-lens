@@ -260,6 +260,11 @@ Mở [Benchmarks](http://127.0.0.1:4318/?benchmarks=1) trong nhóm Test. Tính n
 5. **Review & run** hiển thị số lượt, tool, số lần gọi judge dự kiến và chi phí tham khảo trước khi chạy. Giá ước tính giả định 2 vòng, khoảng 1.500 token kết quả tool và 500 token đầu ra mỗi lượt, cộng 1.000 token vào và 150 ra mỗi lượt chấm bằng model. Đây không phải giới hạn chi phí. Các request có thể phát sinh phí LLM và phí dịch vụ MCP. **Stop benchmark** dừng các lượt sau. Tool đã gửi có thể đã thực thi.
 6. **Reports → Compare traces** cho xem câu trả lời, từng request và response, Waterfall và Raw → LLM cạnh nhau. **Use suite** nạp lại kịch bản để thử bản mới. Kiểm tra dữ liệu trước khi chia sẻ **Export report**. File JSON gồm prompt, tiêu chí, snapshot catalog và số liệu tổng hợp từng lượt, không kèm toàn bộ trace.
 
+**Reports → Performance insights** xếp hạng từng tool theo server. Bảng cộng token trên các lần gọi, ước tính 4 byte/token và chỉ tính mỗi kết quả gửi sang LLM một lần. Tỷ trọng tính riêng trong từng server. Thời gian MCP không gồm thời gian chờ duyệt hay chạy LLM. Dấu gạch ngang cho biết thiếu dữ liệu đo.
+
+Chọn tên tool để xem nhận định và gợi ý cần kiểm chứng. **Open trace** mở đúng case, lần lặp và bước đã chọn. Với chỉ số thời gian, Lens chọn lần gọi chậm nhất. Với token, Lens chọn phản hồi lớn nhất theo cột đang xếp hạng. Report cũ được phân tích từ trace cục bộ, không chạy lại MCP hay LLM.
+
+
 ### Cách chấm
 
 Mỗi lượt dùng context LLM mới, cùng system prompt và chỉ cung cấp tool của một server. Lens luân phiên server chạy trước. Kết nối MCP hiện tại và cache phía nhà cung cấp vẫn được sử dụng. Nếu đổi kết nối, catalog hoặc quyền, lượt liên quan bị chặn. Thời gian P50/P95 lấy theo nearest rank trên các lượt có trả lời, trừ thời gian chờ duyệt. Số token của catalog và payload ước tính theo 4 byte UTF-8/token. Token đầu vào, đầu ra và chi phí thực thi dựa trên usage và đơn giá. Phí judge tách riêng.

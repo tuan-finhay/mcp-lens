@@ -73,7 +73,7 @@ export function validate(input) {
 // Fixed reference values never enter the agent prompt.
 export function score(run,c) {
   const calls=run.steps.filter(s=>s.type==='mcp'),llm=run.steps.filter(s=>s.type==='llm');
-  const seen=new Set(),problems=[];
+  const seen=new Set(),problems=[],toolStats=[];
   let duplicates=0,raw=0,forwarded=0,nulls=0,fields=0,scanned=0;
   function inspect(value,depth=0){
     if(scanned++>=50000 || depth>32)return;
@@ -87,18 +87,29 @@ export function score(run,c) {
   for(const [i,s] of run.steps.entries()) if(s.type==='mcp') {
     const key=JSON.stringify([s.request.name,s.request.arguments],(_,v)=>v && typeof v==='object' && !Array.isArray(v)?
       Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
-    if(seen.has(key)) duplicates++;
+    const duplicate=seen.has(key);
+    if(duplicate) duplicates++;
     seen.add(key);
-    raw+=s.response?.captureOmitted ? Math.ceil(s.response.bytes/4) : tokens(s.response);
+    const rawTokens=s.response?.captureOmitted ? Math.ceil(s.response.bytes/4) : tokens(s.response);
+    raw+=rawTokens;
+    let items;
     if(s.status==='success' && !s.response?.captureOmitted){
       let data=s.response?.structuredContent;
       if(data===undefined && s.response?.content?.length===1){
         try {data=JSON.parse(s.response.content[0].text);} catch {}
       }
       if(data!==undefined)inspect(data);
+      const list=Array.isArray(data)?data:['items','data','results','rows','records'].map(k=>data?.[k]).find(Array.isArray);
+      items=list?.length;
     }
     const sent=recordedModelContent(run.steps,i);
-    if(sent!==null) forwarded+=Math.ceil(Buffer.byteLength(sent)/4);
+    const modelTokens=sent===null?null:Math.ceil(Buffer.byteLength(sent)/4);
+    forwarded+=modelTokens??0;
+    // Keep only measurements and trace coordinates, never arguments or results.
+    const elapsed=s.executionMs??(s.returnedAt!=null && s.dispatchAt!=null?s.returnedAt-s.dispatchAt:null);
+    toolStats.push({step:i,name:s.request.name?.replace(/^@\d+\//,'')||s.label,status:s.status,
+      raw:rawTokens,forwarded:modelTokens,ms:elapsed==null?null:Math.max(0,elapsed),
+      items:items??null,emptyArgs:Object.keys(s.request.arguments??{}).length===0,duplicate,truncated:!!s.forwardedTruncated});
   }
   const completed=run.status==='completed' && !!run.answer.trim();
   if(!completed) problems.push(run.error || 'No final answer');
@@ -117,7 +128,7 @@ export function score(run,c) {
   }
   const approval=sum(calls,s=>s.approvalMs||0);
   const usage=llm.length && llm.every(s=>[s.response?.usage?.prompt_tokens,s.response?.usage?.completion_tokens].every(Number.isFinite));
-  return {completed,grounded,observation,nulls,fields,scanLimited:scanned>=50000,problems,checked:!!c.contains||c.value!=null,
+  return {toolStats,completed,grounded,observation,nulls,fields,scanLimited:scanned>=50000,problems,checked:!!c.contains||c.value!=null,
     status:run.status,calls:calls.length,errors:calls.filter(s=>s.status==='error').length,denied:calls.filter(s=>s.status==='denied').length,
     duplicates,tools:calls.map(s=>s.label),approval,latency:Math.max(0,run.durationMs-approval),
     mcp:sum(calls,s=>s.executionMs??Math.max(0,(s.returnedAt||0)-(s.dispatchAt||0))),
@@ -226,6 +237,16 @@ export class Benchmarks {
         if(!row)throw Error('Report unavailable.');
         const {config,...meta}=row;
         return {...meta,...JSON.parse(config),results:this.db.prepare('SELECT summary FROM bench_results WHERE id=? ORDER BY seq').all(data.id).map(r=>JSON.parse(r.summary))};
+      }
+      // Old reports predate per-call summaries. Bound synchronous SQLite work
+      // and return only the measurements for the requested executions.
+      case 'insights':{
+        if(!Array.isArray(data.seqs)||data.seqs.length>8||!data.seqs.every(Number.isSafeInteger))throw Error('Invalid trace batch.');
+        const find=this.db.prepare('SELECT trace FROM bench_results WHERE id=? AND seq=?');
+        return data.seqs.map(seq=>{
+          const row=find.get(data.id,seq);
+          return {seq,toolStats:row?score(JSON.parse(row.trace),{}).toolStats:null};
+        });
       }
       case 'trace':return JSON.parse(this.db.prepare('SELECT trace FROM bench_results WHERE id=? AND seq=?').get(data.id,data.seq)?.trace||'null');
       case 'delete':

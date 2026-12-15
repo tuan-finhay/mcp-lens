@@ -77,11 +77,13 @@ test('Permissions keeps checkbox outlines inside the scroll area and policies ap
   await page.getByRole('button',{name:'Manage server'}).click();
   await page.getByRole('tab',{name:'Permissions'}).click();
   const rows=page.locator('#permRows');
-  const first=rows.getByRole('checkbox').first();
+  const first=page.locator('#permItems input').first();
+  const all=rows.getByRole('checkbox',{name:'Select all matching tools'});
   await expect(first).toBeVisible();
   for(const width of [1381,740,390]){
     await page.setViewportSize({width,height:900});
     const box=await first.boundingBox();
+    expect((await all.boundingBox()).x).toBe(box.x);
     const scroller=await rows.boundingBox();
     expect(box.x).toBe((await page.locator('#permEnabled').boundingBox()).x);
     expect(box.x-scroller.x).toBeGreaterThanOrEqual(4);
@@ -92,7 +94,22 @@ test('Permissions keeps checkbox outlines inside the scroll area and policies ap
     expect(policy.y+policy.height<=badge.y || policy.x+policy.width<=badge.x).toBe(true);
     await first.press('Space');
     await expect(first).toBeChecked();
+    await expect(all).toHaveJSProperty('indeterminate',true);
     await first.press('Space');
     await expect(first).not.toBeChecked();
   }
+  await all.check();
+  await expect(rows.locator('.perm-row input:checked')).toHaveCount(100);
+  await page.locator('#permSearch').fill('name_9');
+  await expect(all).toBeChecked();
+  await all.uncheck();
+  await expect(rows.locator('.perm-row input:checked')).toHaveCount(0);
+  await page.locator('#permSearch').fill('missing');
+  await expect(all).toBeDisabled();
+  await page.locator('#permSearch').clear();
+  await expect(all).toHaveJSProperty('indeterminate',true);
+  await expect(rows.locator('.perm-row input:checked')).toHaveCount(89);
+  await page.locator('#permBulk').selectOption('exclude');
+  await expect(all).not.toBeChecked();
+  await expect(all).toHaveJSProperty('indeterminate',false);
 });

@@ -361,6 +361,8 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 }
 #permItems {display:contents}
 .perm-head {display:grid;grid-column:1/-1;grid-template-columns:subgrid;position:sticky;top:0;background:var(--base-primary);z-index:1;padding:8px 0;color:var(--text-primary);font-size:var(--body-5-size);line-height:var(--body-5-line-height)}
+#permissions .perm-head label {color:inherit;cursor:pointer;width:fit-content}
+#permCount {color:var(--text-secondary);font-weight:400}
 #permissions .perm-policy select,.perm-default button {width:100%}
 @container (max-width:320px){
   #permRows {grid-template-columns:minmax(0,1fr)}
@@ -368,7 +370,8 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
   #permissions .perm-bulk select {width:100%}
 }
 @container (max-width:650px){
-  .perm-head {display:none}
+  .perm-head>strong {display:none}
+  .perm-head label {grid-column:1/-1}
   .perm-row label {grid-column:1/-1}
   .perm-policy::before,.perm-default::before {display:block;font-size:var(--body-5-size);line-height:var(--body-5-line-height);color:var(--text-primary);margin-bottom:4px}
   .perm-policy::before {content:"Selected policy"}
@@ -670,6 +673,29 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 #bmSetup .bm-case .bm-fields{grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr))}
 #bmResult .metric-table td:first-child{background:var(--base-secondary);position:sticky;left:0}
 #bmResult .metric-table th{z-index:1}
+.bm-insights{--signal:var(--text-secondary);--tint:var(--base-secondary)}
+.bm-insights[data-severity=warning]{--signal:var(--system-orange);--tint:#fff9ed}
+.bm-insights[data-severity=error]{--signal:var(--system-red);--tint:#fff4f3}
+#bmResult .bm-diagnosis{background:var(--tint);border-color:color-mix(in srgb,var(--signal) 26%,white);border-left:4px solid var(--signal);overflow-wrap:anywhere}
+.bm-diagnosis .bm-line .bm-severity{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--signal) 10%,var(--tint));color:var(--signal);padding:4px 9px;border-radius:6px;font-weight:600}
+.bm-severity i{font-size:16px}
+.bm-insights .bm-line{margin:14px 0 8px}
+#bmResult .bm-insights h2,.bm-diagnosis .bm-line{margin-block:0}
+.bm-insights .bm-line span,.bm-facts small{font-size:var(--body-5-size);color:var(--text-secondary)}
+.bm-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:12px;margin-top:10px}
+.bm-facts strong{display:block;font-size:var(--body-3-size)}
+.bm-diagnosis ul{margin-top:12px;padding-left:18px}
+#bmResult .bm-diagnosis li{margin:4px 0;color:var(--text-primary)}
+#bmResult .bm-insights .metric-table{max-height:340px}
+#bmResult .bm-insights .metric-table td{min-width:76px;padding-block:8px}
+#bmResult .bm-insights .metric-table td:first-child{min-width:180px}
+#bmResult .bm-insights .metric-table button{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;padding:2px 0;font-weight:600}
+#bmResult .bm-insights .metric-table button{color:var(--text-primary)}
+.bm-insights progress{display:block;accent-color:var(--text-secondary);margin:4px 0 0 auto;width:64px;height:6px}
+#bmResult .bm-insights tr:has([aria-pressed=true]) td{background:var(--tint)}
+#bmResult .bm-insights tr:has([aria-pressed=true]) td:first-child{box-shadow:inset 3px 0 var(--signal)}
+#bmResult .bm-insights tr:has([aria-pressed=true]) :is(button,progress){color:var(--signal);accent-color:var(--signal)}
+.bm-step.bm-target{padding:12px;border-radius:10px;border:1px solid var(--text-secondary);background:var(--base-secondary)}
 #bmAction{overflow-wrap:anywhere}
 #bmJudgeFields{border-top:1px solid var(--base-tertiary);padding-top:4px}
 #bmNotice p{overflow-wrap:anywhere}
@@ -728,6 +754,8 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 #directToolOptions small{cursor:default;color:var(--text-secondary)}
 }
 @layer workspace {
+#bmResult .bm-diagnosis button{color:white;background:var(--base-quinary)}
+#bmResult .bm-diagnosis button:hover{background:var(--text-secondary)}
 [hidden]:not([hidden="until-found"]),dialog:not([open]){display:none}
 body .sidebar{--lens-sidebar-width:248px;@apply shrink-0; background:var(--base-primary);border-right:1px solid var(--base-tertiary)}
 .sidebar .lens-sidebar__brand{text-decoration:none;letter-spacing:-.04em}
