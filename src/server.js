@@ -21,6 +21,7 @@ const root = new URL('../public/', import.meta.url);
 // Serve only the pinned browser bundles, even when dependencies are hoisted.
 const remixRoot=import.meta.resolve('remixicon/fonts/remixicon.css');
 const uiAssets=new Map([
+  ['/markdown-it.js',new URL(import.meta.resolve('markdown-it/browser'))],
   ['/remixicon.css',new URL(remixRoot)],
   ['/remixicon.woff2',new URL('remixicon.woff2',remixRoot)],
   ...['latin','latin-ext','vietnamese'].map(name=>['/fonts/'+name+'.woff2',new URL('fonts/'+name+'.woff2',root)])

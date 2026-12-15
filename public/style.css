@@ -1243,28 +1243,154 @@
     min-height: 0;
   }
   .pg-bubble {
-    margin-bottom: 20px;
-    padding: 12px;
-    border-radius: 9px;
-    font-size: var(--body-5-size);
-    line-height: var(--body-4-line-height);
+    font-size: var(--body-4-size);
+    line-height: 1.55;
     overflow-wrap: anywhere;
   }
+  .pg-bubble+.pg-bubble {
+    margin-top: 18px;
+  }
   .pg-bubble.user {
-    background: var(--base-secondary);
+    width: fit-content;
+    max-width: 86%;
+    margin-left: auto;
+    padding: 10px 15px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--text-highlight);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb,var(--text-highlight) 14%,var(--base-primary));
+    }
   }
-  .pg-bubble.assistant {
-    background: var(--base-secondary);
-  }
-  .pg-bubble small {
-    display: block;
+  .pg-bubble>small {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     font-size: var(--body-5-size);
     line-height: var(--body-5-line-height);
     color: var(--text-secondary);
-    margin-bottom: 7px;
   }
-  .pg-bubble>div {
+  .pg-bubble.user>small {
+    justify-content: flex-end;
+    margin-bottom: 3px;
+    font-weight: 600;
+    color: var(--accent-ink);
+  }
+  .pg-bubble.user>div {
     white-space: pre-wrap;
+  }
+  .pg-bubble.assistant {
+    width: fit-content;
+    max-width: 100%;
+    padding: 12px 15px;
+    border-radius: 16px 16px 16px 4px;
+    background: var(--base-tertiary);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb,var(--base-tertiary) 70%,var(--base-primary));
+    }
+  }
+  .pg-bubble.assistant+.pg-bubble.user {
+    margin-top: 26px;
+  }
+  .pg-bubble.assistant>small {
+    margin-bottom: 8px;
+  }
+  .pg-bubble.assistant>small strong {
+    color: var(--text-primary);
+    font-size: var(--body-4-size);
+  }
+  .pg-bubble.assistant>small i {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--base-quinary);
+    color: var(--text-quaternary);
+    font-size: 16px;
+  }
+  .pg-markdown p {
+    margin: 0;
+    color: inherit;
+    line-height: inherit;
+  }
+  .pg-markdown :is(h1,h2,h3,h4,h5,h6) {
+    display: block;
+    margin: 0;
+    font-size: 1.04em;
+    line-height: 1.35;
+    letter-spacing: -.015em;
+  }
+  .pg-markdown h1 {
+    font-size: 1.35em;
+  }
+  .pg-markdown h2 {
+    font-size: 1.2em;
+  }
+  .pg-markdown>:not(:first-child) {
+    margin-top: .75em;
+  }
+  .pg-markdown :is(ul,ol) {
+    padding-inline-start: 1.5em;
+  }
+  .pg-markdown li+li,.pg-markdown li>p+p {
+    margin-top: .3em;
+  }
+  .pg-markdown blockquote {
+    margin-inline: 0;
+    padding-left: 12px;
+    border-left: 3px solid var(--base-quaternary);
+    color: var(--text-secondary);
+  }
+  .pg-markdown a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .pg-markdown hr {
+    border: 0;
+    border-top: 1px solid var(--base-quaternary);
+  }
+  .pg-markdown code {
+    font: var(--body-5-size)/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;
+  }
+  .pg-markdown :not(pre)>code {
+    background: var(--base-tertiary);
+    border-radius: 4px;
+    padding: 2px 4px;
+  }
+  .pg-markdown pre,.pg-markdown .pg-table {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid var(--base-quaternary);
+    background: var(--base-primary);
+  }
+  .pg-markdown pre {
+    padding: 12px;
+    white-space: pre;
+    color: inherit;
+    line-height: 1.6;
+  }
+  .pg-markdown table {
+    width: 100%;
+    font-size: var(--body-5-size);
+    text-align: left;
+  }
+  .pg-markdown :is(th,td) {
+    padding: 7px 10px;
+    overflow-wrap: normal;
+    min-width: 6em;
+  }
+  .pg-markdown th {
+    background: var(--base-tertiary);
+  }
+  .pg-markdown td {
+    border-top: 1px solid var(--base-tertiary);
+  }
+  .pg-markdown .align-right {
+    text-align: right;
+  }
+  .pg-markdown .align-center {
+    text-align: center;
   }
   .pg-run-error {
     color: var(--system-red);

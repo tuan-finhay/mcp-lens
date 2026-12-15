@@ -19,3 +19,8 @@ Tailwind CSS
 Copyright (c) Tailwind Labs, Inc.
 Used to build the CSS distributed in public/style.css.
 MIT License. See docs/Tailwind-LICENSE.txt.
+
+markdown-it
+Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
+The browser module is served from the installed npm package.
+MIT License. See node_modules/markdown-it/LICENSE.

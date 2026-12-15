@@ -1,3 +1,4 @@
+import MarkdownIt from '/markdown-it.js';
 import {styleButton} from './ui.js';
 import {modelDiffRows,metrics} from './diff.js';
 import {shareJSON} from './share.js';
@@ -6,6 +7,53 @@ import {openWaterfall} from './waterfall.js';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const selectionKey = id => 'mcp-lens:tool-selection:v1:' + id;
+
+// Model output is untrusted. Keep HTML literal and never fetch embedded media.
+const markdown = new MarkdownIt({html:false, breaks:true, linkify:true});
+markdown.validateLink = url => /^(?:https?:\/\/|mailto:)/i.test(url);
+markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+  tokens[index].attrSet('target','_blank');
+  tokens[index].attrSet('rel','noopener noreferrer');
+  return renderer.renderToken(tokens,index,options);
+};
+markdown.renderer.rules.image = (tokens,index) => markdown.utils.escapeHtml(tokens[index].content);
+markdown.renderer.rules.table_open = () => '<div class="pg-table"><table>';
+markdown.renderer.rules.table_close = () => '</table></div>';
+
+// The page's CSP disallows inline styles, including table alignment.
+for(const type of ['th_open','td_open']){
+  markdown.renderer.rules[type]=(tokens,index)=>{
+    const tag=tokens[index].tag;
+    const align=tokens[index].attrGet('style')?.split(':')[1];
+    return ['center','right'].includes(align) ? `<${tag} class="align-${align}">` : `<${tag}>`;
+  };
+}
+
+function chatTurn(run) {
+  const user = document.createElement('article');
+  user.className = 'pg-bubble user';
+  user.innerHTML = `<small>${run.kind==='connection_test'?'Connection test':'You'}</small><div>${esc(run.prompt)}</div>`;
+  const assistant = document.createElement('article');
+  assistant.className = 'pg-bubble assistant';
+  assistant.innerHTML = '<small><i class="ri-robot-2-line" aria-hidden="true"></i><strong>Agent</strong><span></span></small><div class="pg-markdown"></div><p class="pg-run-error"></p><p class="pg-notice"></p>';
+  const [header,body,error,notice] = assistant.children;
+  const label = header.querySelector('span');
+  let previous;
+  return {user,assistant,update(current) {
+    const title = current.model+' · '+current.status;
+    if(label.textContent!==title) label.textContent=title;
+    const text = current.answer || (['running','approval_required'].includes(current.status)?'Working…':'');
+    if(previous!==text){
+      try { body.innerHTML=markdown.render(text); }
+      catch { body.textContent=text; }
+      previous=text;
+    }
+    for(const [node,value] of [[error,current.error],[notice,current.notice]]){
+      node.hidden=!value;
+      if(node.textContent!==(value||''))node.textContent=value||'';
+    }
+  }};
+}
 
 export function clearToolSelection(id) {
   localStorage.removeItem(selectionKey(id));
@@ -161,13 +209,32 @@ export function mountPlayground({token}){
     $('debugDeny').onclick=()=>decide('deny');
     if (main.classList.contains('playground-mode') && !document.querySelector('dialog[open]')) dialog.showModal();
   }
+  // Keep finished messages mounted while streaming or inspecting another step.
+  const turns = new Map();
   function render(){
     const active=Boolean(state.activeId);$('pgDebug').disabled=active;updateComposer(active);$('pgNew').disabled=active;choice.disable(active);
 
     if(!state.runs.some(r=>r.id===runId))runId=state.runs.at(-1)?.id;
     const run=selectedRun();$('pgRunState').textContent=state.runs.find(r=>r.id===state.activeId)?.status || 'Ready';
     const chat=$('pgMessages');const nearBottom=chat.scrollHeight-chat.scrollTop-chat.clientHeight<80;
-    if(state.runs.length)chat.innerHTML=state.runs.map(r=>`<article class="pg-bubble user"><small>${r.kind==='connection_test'?'Connection test':'You'}</small><div>${esc(r.prompt)}</div></article><article class="pg-bubble assistant"><small>${esc(r.model)} · ${esc(r.status)}</small><div>${esc(r.answer || (['running','approval_required'].includes(r.status)?'Working…':''))}</div>${r.error?`<p class="pg-run-error">${esc(r.error)}</p>`:''}${r.notice?`<p>${esc(r.notice)}</p>`:''}</article>`).join('');
+    const ids=new Set(state.runs.map(r=>r.id));
+    for(const [id,turn] of turns){
+      if(ids.has(id))continue;
+      turn.user.remove();
+      turn.assistant.remove();
+      turns.delete(id);
+    }
+    if(state.runs.length){
+      chat.querySelector('.pg-empty')?.remove();
+      for(const item of state.runs){
+        if(!turns.has(item.id)){
+          const turn=chatTurn(item);
+          turns.set(item.id,turn);
+          chat.append(turn.user,turn.assistant);
+        }
+        turns.get(item.id).update(item);
+      }
+    }
     else chat.innerHTML='<div class="pg-empty"><span aria-hidden="true"><i class="ri-robot-2-line"></i></span><h2>What would you like to explore?</h2><p>Send a message to begin a trace.</p></div>';
     if(nearBottom)chat.scrollTop=chat.scrollHeight;
     $('pgRunSelect').hidden=state.runs.length<2;
