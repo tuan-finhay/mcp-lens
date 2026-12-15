@@ -1873,6 +1873,7 @@
   }
   #permissions {
     max-height: calc(88dvh - 140px);
+    container-type: inline-size;
   }
   #permissions:not([hidden]) {
     display: flex;
@@ -1897,12 +1898,17 @@
     line-height: var(--body-5-line-height);
   }
   #permissions input[type=checkbox] {
-    width: auto;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    cursor: pointer;
   }
   #permissions select {
     width: auto;
   }
   #permRows {
+    padding-inline: 6px;
+    margin-inline: -6px;
     display: grid;
     grid-template-columns: minmax(10rem,1fr) minmax(8rem,1.3fr) max-content max-content;
     column-gap: 10px;
@@ -1930,7 +1936,7 @@
   #permFeedback {
     color: var(--system-red);
   }
-  @media (max-width:720px) {
+  @container (max-width:650px) {
     #permRows {
       grid-template-columns: minmax(0,1fr) max-content;
     }
@@ -1960,10 +1966,21 @@
     font-size: var(--body-5-size);
     line-height: var(--body-5-line-height);
   }
-  .perm-policy select,.perm-default button {
+  #permissions .perm-policy select,.perm-default button {
     width: 100%;
   }
-  @media (max-width:720px) {
+  @container (max-width:320px) {
+    #permRows {
+      grid-template-columns: minmax(0,1fr);
+    }
+    .perm-bulk {
+      flex-wrap: wrap;
+    }
+    #permissions .perm-bulk select {
+      width: 100%;
+    }
+  }
+  @container (max-width:650px) {
     .perm-head {
       display: none;
     }

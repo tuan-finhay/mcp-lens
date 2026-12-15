@@ -315,27 +315,33 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 .server-tabs button {border:0;border-radius:0;padding:8px 4px;background:transparent}
 .server-tabs [aria-selected=true] {color:var(--accent-ink);box-shadow:inset 0 -2px var(--text-highlight)}
 #connectionSettings:has(#permissions:not([hidden])) {width:min(86rem,94vw)}
-#permissions {max-height:calc(88dvh - 140px)}
+#permissions {max-height:calc(88dvh - 140px);container-type:inline-size}
 #permissions:not([hidden]) {@apply flex flex-col;gap:12px}
 #permissions header,#permissions footer,.perm-filters,.perm-bulk {@apply flex items-center justify-between;gap:10px}
 #permissions h2 {margin:0 0 4px}
 #permissions label {@apply flex items-center;gap:8px;margin:0;font-size:var(--body-5-size);line-height:var(--body-5-line-height)}
-#permissions input[type=checkbox] {width:auto}
+#permissions input[type=checkbox] {width:16px;height:16px;flex:none;cursor:pointer}
 #permissions select {width:auto}
-#permRows {display:grid;grid-template-columns:minmax(10rem,1fr) minmax(8rem,1.3fr) max-content max-content;column-gap:10px;overflow:auto;min-height:0}
+/* Leave room for native checkbox edges and focus outlines inside the scroller. */
+#permRows {padding-inline:6px;margin-inline:-6px;display:grid;grid-template-columns:minmax(10rem,1fr) minmax(8rem,1.3fr) max-content max-content;column-gap:10px;overflow:auto;min-height:0}
 .perm-row {display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--base-tertiary)}
 .perm-row label {overflow-wrap:anywhere}
 .perm-row span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
 #permFeedback {color:var(--system-red)}
-@media(max-width:720px){#permRows{grid-template-columns:minmax(0,1fr) max-content}
+@container (max-width:650px){#permRows{grid-template-columns:minmax(0,1fr) max-content}
 .perm-row span{display:none}
 .perm-row button{justify-self:start}
 .perm-filters{flex-wrap:wrap}
 }
 #permItems {display:contents}
 .perm-head {display:grid;grid-column:1/-1;grid-template-columns:subgrid;position:sticky;top:0;background:var(--base-primary);z-index:1;padding:8px 0;color:var(--text-primary);font-size:var(--body-5-size);line-height:var(--body-5-line-height)}
-.perm-policy select,.perm-default button {width:100%}
-@media(max-width:720px){
+#permissions .perm-policy select,.perm-default button {width:100%}
+@container (max-width:320px){
+  #permRows {grid-template-columns:minmax(0,1fr)}
+  .perm-bulk {flex-wrap:wrap}
+  #permissions .perm-bulk select {width:100%}
+}
+@container (max-width:650px){
   .perm-head {display:none}
   .perm-row label {grid-column:1/-1}
   .perm-policy::before,.perm-default::before {display:block;font-size:var(--body-5-size);line-height:var(--body-5-line-height);color:var(--text-primary);margin-bottom:4px}

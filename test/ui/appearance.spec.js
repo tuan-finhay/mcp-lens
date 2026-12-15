@@ -66,3 +66,33 @@ test('Connection guide copies the demo command for the current port',async({page
   expect(await page.evaluate(()=>window.copiedCommand)).toContain('npm run demo -- --port 4319');
   await expect(page.locator('#notice')).toHaveText('Copied to clipboard');
 });
+
+test('Permissions keeps checkbox outlines inside the scroll area and policies apart', async ({page})=>{
+  const tools=Array.from({length:100},(_,i)=>({
+    name:'sample_tool_with_a_long_name_'+i, serverId:0, mode:'default', exposed:false
+  }));
+  await page.route('**/api/client/permissions?server=*',r=>r.fulfill({json:{enabled:true,session:'fixture',label:'Fixture',tools}}));
+  await page.route('**/api/client/status?server=*',r=>r.fulfill({json:{state:'connected',tools}}));
+  await page.goto('/?client=1');
+  await page.getByRole('button',{name:'Manage server'}).click();
+  await page.getByRole('tab',{name:'Permissions'}).click();
+  const rows=page.locator('#permRows');
+  const first=rows.getByRole('checkbox').first();
+  await expect(first).toBeVisible();
+  for(const width of [1381,740,390]){
+    await page.setViewportSize({width,height:900});
+    const box=await first.boundingBox();
+    const scroller=await rows.boundingBox();
+    expect(box.x).toBe((await page.locator('#permEnabled').boundingBox()).x);
+    expect(box.x-scroller.x).toBeGreaterThanOrEqual(4);
+    expect(box.width).toBe(box.height);
+    expect(await rows.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    const policy=await rows.locator('select').first().boundingBox();
+    const badge=await rows.locator('button').first().boundingBox();
+    expect(policy.y+policy.height<=badge.y || policy.x+policy.width<=badge.x).toBe(true);
+    await first.press('Space');
+    await expect(first).toBeChecked();
+    await first.press('Space');
+    await expect(first).not.toBeChecked();
+  }
+});
