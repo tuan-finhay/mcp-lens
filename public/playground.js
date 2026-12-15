@@ -3,7 +3,7 @@ import {styleButton} from './ui.js';
 import {modelDiffRows,metrics} from './diff.js';
 import {shareJSON} from './share.js';
 import {costText,savingsText} from './cost.js';
-import {openWaterfall} from './waterfall.js';
+import {openWaterfall,openRunInsights} from './waterfall.js';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const selectionKey = id => 'mcp-lens:tool-selection:v1:' + id;
@@ -104,11 +104,28 @@ export function mountPlayground({token}){
     else delete send.dataset.status;
   }
   $('pgNew').onclick=()=>attempt(async()=>{await api('clear');runId=null;stepId=null;detail=null;await refresh(true);});
-  $('pgWaterfall').onclick=()=>attempt(async()=>{
-    const r=await fetch('/api/playground/run?id='+encodeURIComponent(runId));
-    if (!r.ok) throw Error(await r.text());
-    openWaterfall(await r.json(),openPayloadReader);
-  });
+  function withTrace(open){
+    return attempt(async()=>{
+      const id=runId;
+      const r=await fetch('/api/playground/run?id='+encodeURIComponent(id));
+      if (!r.ok) throw Error(await r.text());
+      const run=await r.json();
+      if(id===runId)open(run);
+    });
+  }
+  $('pgWaterfall').onclick=()=>withTrace(run=>openWaterfall(run,openPayloadReader));
+  $('pgInsights').onclick=()=>withTrace(run=>openRunInsights(run,(index,side)=>{
+    if(run.id!==runId)return;
+    stepId=run.steps[index].id;
+    tab=side;
+    detail=null;
+    detailStatus=undefined;
+    render();
+    const row=$('pgSteps').querySelector('.selected');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'center'});
+    if(innerWidth<=1100)$('pgStepMeta').scrollIntoView({block:'center'});
+  }));
   $('pgRunSelect').onchange=()=>{runId=$('pgRunSelect').value;stepId=null;detail=null;render();};
   function nextRound(run,id) {
     const index=run?.steps.findIndex(s=>s.id===id);
@@ -243,7 +260,7 @@ export function mountPlayground({token}){
     if(nearBottom)chat.scrollTop=chat.scrollHeight;
     $('pgRunSelect').hidden=state.runs.length<2;
     $('pgRunSelect').replaceChildren(...state.runs.map((r,i)=>new Option(`${i+1}. ${r.prompt.slice(0,25)}`,r.id)));if(runId)$('pgRunSelect').value=runId;
-    $('pgWaterfall').disabled=!run?.steps.length || run.durationMs===undefined;
+    $('pgInsights').disabled=$('pgWaterfall').disabled=!run?.steps.length || run.durationMs===undefined;
     $('pgSteps').innerHTML=run?.steps.map((s,i)=>`<button class="pg-step ${s.id===stepId?'selected':''}" data-step="${s.id}"><span class="pg-step-icon"><i class="ri-${s.type==='llm'?'robot-2':'plug'}-line" aria-hidden="true"></i></span><span><strong>${i+1}. ${esc(s.label)}</strong><small>${s.simulation?esc("Simulated "+s.simulation.mode+" · "):""}${esc(s.status)}${s.durationMs!==undefined?' · '+s.durationMs+' ms':''}${savingsText(s.dedup?.saved)}</small></span></button>`).join('') || '<p class="pg-placeholder">Each model request and MCP call appears here.</p>';
     if (dialog.open && debugStep!==run?.approval?.stepId) dialog.close();
     if (run?.approval?.debug) breakpoint(run);

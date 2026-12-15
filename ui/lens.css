@@ -511,7 +511,7 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 #evalStatus{color:var(--system-orange)}
 #evalConfirm{max-width:min(470px,94vw)}
 #evalConfirm p{line-height:var(--body-4-line-height);margin:12px 0}
-.history-waterfall{margin-left:12px;padding:6px 10px;font-size:var(--body-5-size);line-height:var(--body-5-line-height)}
+.history-insights,.history-waterfall{margin-left:12px;padding:6px 10px;font-size:var(--body-5-size);line-height:var(--body-5-line-height)}
 #pgWaterfall{white-space:nowrap}
 .waterfall{width:min(1160px,95vw);max-width:95vw;max-height:92dvh;overflow:auto}
 .waterfall>p{font-size:var(--body-5-size);line-height:var(--body-5-line-height);overflow-wrap:anywhere;max-height:76px;overflow:auto;margin:12px 0;line-height:var(--body-4-line-height)}
@@ -775,6 +775,51 @@ main.playground-mode>.playground-panel{@apply flex flex-col;height:100%;min-heig
 #directToolOptions small{cursor:default;color:var(--text-secondary)}
 }
 @layer workspace {
+.run-insights{width:min(870px,94vw);max-width:94vw;max-height:92dvh;padding:20px 24px}
+.run-insights[open]{display:flex;flex-direction:column;gap:12px}
+.run-insights .modal-head h2{margin:0}
+.run-insights>p{margin:0;overflow-wrap:anywhere;overflow:auto;max-height:4.5em;flex:none}
+.run-insights>small,.run-metrics small{font-size:var(--body-5-size);color:var(--text-secondary)}
+.run-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.run-metrics>div{background:var(--base-secondary);padding:10px 12px;border-radius:10px}
+.run-metrics strong{display:block;font-size:var(--body-2-size);margin-top:2px}
+.run-list{display:grid;gap:10px;overflow:auto;min-height:0;padding:2px}
+.run-list article{--tone:var(--text-secondary);border:1px solid var(--base-tertiary);border-left:4px solid var(--tone);border-radius:10px;min-width:0}
+.run-list article[data-level=Critical]{--tone:var(--system-red)}
+.run-list article[data-level=Warning]{--tone:var(--system-orange)}
+.run-list article:hover{background:color-mix(in srgb,var(--tone) 4%,white)}
+.run-jump{display:grid;gap:6px;font-weight:400;line-height:1.5;width:100%;text-align:left;background:transparent;border:0;padding:14px 16px;overflow-wrap:anywhere}
+.run-jump:hover{background:transparent}
+.run-heading{display:flex;align-items:center;gap:10px}
+.run-heading strong{flex:1;min-width:0}
+.run-heading small{background:color-mix(in srgb,var(--tone) 9%,white);color:var(--tone);font-weight:600;padding:3px 8px;border-radius:6px}
+.run-step{font-size:var(--body-5-size);color:var(--tone);font-weight:600;white-space:nowrap}
+.run-advice{color:var(--text-secondary)}
+.run-list select{display:block;margin:0 16px 12px;width:min(310px,calc(100% - 32px));min-width:0;padding:6px 8px;font:inherit;font-size:var(--body-5-size);border:1px solid var(--base-quaternary);border-radius:7px}
+.pg-timeline{container-type:inline-size}
+#pgWaterfall i{display:none}
+@container (max-width:350px){.pg-pane-title #pgRunSelect{flex-basis:100%;max-width:100%}}
+@container (max-width:270px){
+  .pg-timeline .pg-pane-title{gap:5px;padding-inline:8px}
+  .pg-pane-title #pgInsights,.pg-pane-title #pgWaterfall{padding-inline:7px;font-size:12px}
+}
+@container (max-width:210px){
+  #pgWaterfall i{display:inline;font-size:16px}
+  #pgWaterfall span{display:none}
+}
+@media (max-width:600px){
+ .run-insights{padding:14px;gap:8px}
+ .run-insights .modal-head h2{font-size:var(--body-3-size)}
+ .run-metrics{grid-template-columns:1fr 1fr;gap:4px}
+ .run-metrics>div{padding:5px 8px}
+ .run-metrics strong{font-size:var(--body-4-size)}
+ .run-heading{display:grid;grid-template-columns:auto 1fr}
+ .run-heading strong{grid-row:2;grid-column:1/-1}
+ .run-step{text-align:right}
+ .run-jump{padding:10px}
+ .run-insights .metric-tabs button{padding:5px;font-size:var(--body-5-size)}
+}
+@media(max-height:580px){.run-insights>p,.run-insights>small,.run-metrics{display:none}}
 #bmResult .bm-diagnosis button{color:white;background:var(--base-quinary)}
 #bmResult .bm-diagnosis button:hover{background:var(--text-secondary)}
 [hidden]:not([hidden="until-found"]),dialog:not([open]){display:none}

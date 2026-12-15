@@ -1,6 +1,6 @@
 import {usageTotals,costText,savingsText} from './cost.js';
 import {showProtocol} from './protocol.js';
-import {openWaterfall} from './waterfall.js';
+import {openWaterfall,openRunInsights} from './waterfall.js';
 import { replayButton } from './replay.js';
 import {recordedModelContent} from './diff.js';
 import {openModelDiff,openPayloadReader} from './playground.js';
@@ -195,6 +195,9 @@ export function mountHistory(token) {
       }
     }
     let active=-1, start=0, end=0;
+    function stepResult(step) {
+      return step.wire ? {result:step.response,wire:step.wire,error:step.error} : step.response ?? step.error ?? step.transportError;
+    }
     function renderRow(data) {
       const {step,label,source,preview,side,hit}=data;
       let node;
@@ -204,10 +207,25 @@ export function mountHistory(token) {
         if (data.run?.steps.length) {
           const action=button('Waterfall',()=>openWaterfall(data.run,openPayloadReader));
           action.className='history-waterfall';
-          node.append(action);
+          const insights=button('Insights',()=>openRunInsights(data.run,(stepIndex,side)=>{
+            const position=rows.findIndex(r=>r.turn===data.run && r.stepIndex===stepIndex);
+            if(position<0 || current!==session.id)return;
+            if(position<start||position>=end)showPage(position);
+            content.querySelector('.history-current')?.classList.remove('history-current');
+            const target=content.children[position-start+(start?1:0)];
+            target.classList.add('history-current');
+            target.scrollIntoView({block:'center'});
+            const step=data.run.steps[stepIndex];
+            const error=step.response?.content?.[0]?.text??step.response?.error?.message??step.error;
+            const search=side==='response' && (step.status==='error'||step.response?.isError) && typeof error==='string'
+              ?error.slice(0,80):'';
+            openPayloadReader('Step '+(stepIndex+1)+' · '+step.label,step.request,stepResult(step),side,search);
+          }));
+          insights.className='history-insights';
+          node.append(insights,action);
         }
       } else {
-        const result=step.wire ? {result:step.response,wire:step.wire,error:step.error} : step.response ?? step.error ?? step.transportError;
+        const result=stepResult(step);
         const row=button('',()=>openPayloadReader(label,step.request,result,side || 'response',preview ? q.trim() : ''));
         row.className='history-row';
         const duration=step.durationMs ?? step.duration;

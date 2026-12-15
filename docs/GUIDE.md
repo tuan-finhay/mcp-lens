@@ -202,6 +202,14 @@ Mở **Evaluations** hoặc `/?eval=1`. Tạo bộ tối đa 200 prompt. Với m
 - **Review run** hiển thị số request tối đa. Chỉ xác nhận khi sẵn sàng gửi prompt, định nghĩa tool và dữ liệu giả lập tới LLM. Có thể phát sinh phí. Chi phí ước tính dùng đơn giá USD mỗi triệu token nhập vào và usage do provider báo cáo. Không cộng phần giảm giá cache. Thời gian gồm các lượt gọi LLM và xử lý mock, không đo thời gian server thật.
 - **Save suite** lưu bộ câu hỏi theo tên trong SQLite. Giữ 30 lần chạy gần nhất độc lập với retention của Capture History. Giới hạn 1 MiB mỗi suite và 12 MiB kết quả mỗi lần chạy. Phần trả lời trong báo cáo giới hạn 8.000 ký tự. JSON export có thể chứa dữ liệu nhạy cảm.
 
+## Agent Run Insights
+
+Trong Agent Playground, chọn lượt đã kết thúc và bấm **Insights** cạnh **Waterfall**. Trong History, bấm **Insights** tại từng lượt chat. Bộ phân tích đọc trace cục bộ khi mở, không chạy lại tool hay gọi LLM. Bấm nhận định để mở bước chính hoặc chọn một bước liên quan trong danh sách. Các bước giữ nguyên số thứ tự của trace gốc.
+
+- **Critical** gồm lỗi model, hết hạn session, rate limit và lỗi thực thi. **Warning** gồm tham số không hợp lệ, nhóm từ 10 lần gọi, phản hồi lớn, gọi trùng, context tăng mạnh và các payload bị cắt. **Info** gồm tỷ lệ token được cache khi đủ số liệu.
+- Dung lượng gửi sang LLM ước tính theo 4 byte/token, mỗi kết quả tool chỉ tính một lần. Kiểm tra trường tài chính chỉ đối chiếu tên chỉ số trong prompt với key cấp đầu trong ít nhất 5 kết quả cùng tool. Kiểm tra tên khác và trường lồng nhau trước khi kết luận.
+- Các nhận định là gợi ý điều tra. Lens không tự chấm tính đúng của câu trả lời, chặn tool hay gửi lại yêu cầu.
+
 ## Waterfall Timeline
 
 Trong Agent Playground, chọn trace đã kết thúc rồi mở **Waterfall**. Trong History, mỗi lượt chat có nút Waterfall riêng. Các thanh dùng chung một trục thời gian, bấm từng dòng để mở payload. TTFT tính từ lúc gửi yêu cầu đến khi Lens nhận delta streaming đầu tiên chứa văn bản, tên hàm hoặc arguments. Response không streaming và trace cũ thiếu mốc này được giữ nguyên dưới dạng LLM unsplit. MCP là khoảng thời gian giữa request và response quan sát được. Lens / overhead là phần dư theo đồng hồ thực, gồm khoảng trống giữa các bước và chi phí xử lý cục bộ. Không dùng số này làm thời gian CPU. Với các bước chồng lấn, tổng thời lượng từng nhóm có thể lớn hơn thời gian toàn trace.
